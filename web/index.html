@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>亞東醫院藥學部｜課程行事曆與簽到系統</title>
+  <style>
+    :root {
+      --primary: #0f6cbd;
+      --primary-dark: #0a4f8c;
+      --bg: #f4f7fb;
+      --card: #ffffff;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+      --accent: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", sans-serif; background: var(--bg); color: var(--text); }
+    #navbar {
+      background: var(--primary); color: #fff; padding: 12px 20px;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .nav-brand { font-weight: 700; font-size: 1.05rem; }
+    .nav-links { display: flex; gap: 12px; flex-wrap: wrap; }
+    .nav-links a { color: rgba(255,255,255,0.85); text-decoration: none; padding: 4px 10px; border-radius: 6px; font-size: 0.95rem; }
+    .nav-links a.active, .nav-links a:hover { background: rgba(255,255,255,0.2); color: #fff; font-weight: 600; }
+    .nav-user { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; }
+    .btn-outline-sm { background: transparent; border: 1px solid #fff; color: #fff; padding: 4px 10px; border-radius: 6px; cursor: pointer; }
+    .container { max-width: 1000px; margin: 20px auto; padding: 0 16px; }
+    .card { background: var(--card); border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 16px; }
+    .login-box { max-width: 400px; margin: 60px auto; }
+    .form-group { margin-bottom: 14px; }
+    label { display: block; font-size: 0.9rem; font-weight: 600; margin-bottom: 6px; }
+    input, select { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 1rem; }
+    .btn { background: var(--primary); color: #fff; border: none; padding: 10px 16px; border-radius: 8px; font-size: 0.95rem; font-weight: 600; cursor: pointer; }
+    .btn:hover { background: var(--primary-dark); }
+    .btn-sm { padding: 6px 12px; font-size: 0.85rem; }
+    .btn-ghost { background: #eef2f7; color: var(--text); }
+    .btn-ghost.active { background: var(--primary); color: #fff; }
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 16px; }
+    .toolbar-left, .toolbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .course-item {
+      border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px;
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; background: #fff;
+    }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; margin-right: 6px; }
+    .badge-remote { background: #dcfce7; color: #166534; }
+    .badge-onsite { background: #e0f2fe; color: #075985; }
+    .badge-credit { background: #fef3c7; color: #92400e; }
+    .star-btn { background: #fffbeb; border: 1px solid #fcd34d; color: #b45309; padding: 6px 12px; border-radius: 8px; cursor: pointer; font-weight: 600; }
+    .star-btn.tracked { background: #f59e0b; color: #fff; border-color: #f59e0b; }
+    /* 月曆格線 */
+    .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+    .cal-head { text-align: center; font-weight: 700; font-size: 0.85rem; color: var(--muted); padding: 6px 0; }
+    .cal-cell {
+      min-height: 92px; background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 6px;
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .cal-cell.empty { background: #f9fafb; border-style: dashed; }
+    .cal-day { font-size: 0.82rem; font-weight: 700; color: var(--muted); }
+    .cal-event {
+      font-size: 0.75rem; background: #e0f2fe; color: #0369a1; padding: 3px 5px; border-radius: 4px;
+      cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .cal-event.tracked { background: #fef3c7; color: #92400e; border-left: 3px solid #f59e0b; }
+    .error-msg { color: #dc2626; font-size: 0.9rem; margin-top: 8px; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <header id="navbar"></header>
+
+  <main class="container">
+    <!-- 未登入區塊 -->
+    <section id="login-section" class="card login-box hidden">
+      <h2 style="margin-top:0;">藥師登入</h2>
+      <p style="color:var(--muted); font-size:0.9rem;">請使用亞東醫院藥學部員工編號與密碼登入</p>
+      <form id="login-form">
+        <div class="form-group">
+          <label for="user_id">員工編號</label>
+          <input id="user_id" type="text" placeholder="例如：31519" required />
+        </div>
+        <div class="form-group">
+          <label for="password">密碼</label>
+          <input id="password" type="password" placeholder="請輸入密碼" required />
+        </div>
+        <button type="submit" class="btn" style="width:100%;">登入系統</button>
+        <div id="login-error" class="error-msg"></div>
+      </form>
+    </section>
+
+    <!-- 已登入：行事曆與課程清單 -->
+    <section id="main-section" class="hidden">
+      <div class="card">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <label for="month-picker" style="margin:0;">月份：</label>
+            <input id="month-picker" type="month" style="width:auto;" />
+            <label style="margin:0; display:flex; align-items:center; gap:4px; font-weight:normal; cursor:pointer;">
+              <input id="only-tracked" type="checkbox" style="width:auto;" /> 只看我追蹤的課程
+            </label>
+          </div>
+          <div class="toolbar-right">
+            <button id="view-list-btn" class="btn btn-sm btn-ghost active">清單模式</button>
+            <button id="view-cal-btn" class="btn btn-sm btn-ghost">行事曆模式</button>
+          </div>
+        </div>
+
+        <div id="course-list-view"></div>
+        <div id="course-cal-view" class="hidden"></div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { apiFetch, getUser, saveAuth, renderNavbar } from './js/api.js';
+
+    let allCourses = [];
+    let currentView = 'list';
+
+    function getCurrentMonthStr() {
+      const now = new Date();
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    }
+
+    async function init() {
+      const user = getUser();
+      renderNavbar('home');
+
+      if (!user) {
+        document.getElementById('login-section').classList.remove('hidden');
+        return;
+      }
+
+      document.getElementById('main-section').classList.remove('hidden');
+      const picker = document.getElementById('month-picker');
+      picker.value = getCurrentMonthStr();
+      await loadCourses(picker.value);
+    }
+
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById('login-error');
+      errEl.textContent = '';
+
+      const user_id = document.getElementById('user_id').value.trim();
+      const password = document.getElementById('password').value;
+
+      const res = await apiFetch('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ user_id, password })
+      });
+
+      if (!res.ok) {
+        errEl.textContent = res.data.error || '登入失敗，請確認帳號密碼';
+        return;
+      }
+
+      saveAuth(res.data.token, res.data.user);
+      location.reload();
+    });
+
+    async function loadCourses(month) {
+      const res = await apiFetch(`/api/courses?month=${encodeURIComponent(month)}`);
+      if (!res.ok) return;
+      allCourses = res.data.courses || [];
+      renderCourses();
+    }
+
+    async function toggleBookmark(courseId) {
+      const res = await apiFetch('/api/bookmarks/toggle', {
+        method: 'POST',
+        body: JSON.stringify({ course_id: courseId })
+      });
+      if (res.ok) {
+        const target = allCourses.find((c) => c.course_id === courseId);
+        if (target) target.is_bookmarked = res.data.bookmarked;
+        renderCourses();
+      }
+    }
+
+    function renderCourses() {
+      const onlyTracked = document.getElementById('only-tracked').checked;
+      const list = onlyTracked ? allCourses.filter((c) => c.is_bookmarked) : allCourses;
+
+      const listEl = document.getElementById('course-list-view');
+      const calEl = document.getElementById('course-cal-view');
+
+      if (currentView === 'list') {
+        listEl.classList.remove('hidden');
+        calEl.classList.add('hidden');
+        if (list.length === 0) {
+          listEl.innerHTML = `<p style="color:var(--muted); text-align:center; padding:24px;">此月份尚無符合條件的課程</p>`;
+          return;
+        }
+        listEl.innerHTML = list.map((c) => `
+          <div class="course-item">
+            <div>
+              <div style="margin-bottom:6px;">
+                <span class="badge ${c.allow_remote ? 'badge-remote' : 'badge-onsite'}">
+                  ${c.allow_remote ? '可遠距簽到' : '僅現場簽到'}
+                </span>
+                ${c.credit_code ? `<span class="badge badge-credit">${c.credit_code} ${c.credit_name || ''}</span>` : ''}
+                <span style="font-size:0.85rem; color:var(--muted);">${c.course_date} ${c.start_time}-${c.end_time}（${c.duration_minutes} 分鐘）</span>
+              </div>
+              <div style="font-weight:700; font-size:1.05rem; margin-bottom:4px;">${c.course_name}</div>
+              <div style="font-size:0.88rem; color:var(--muted);">
+                地點：${c.location_name || c.location_code || '未定'} ｜ 講師：${c.instructor || '未定'}
+              </div>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <button class="star-btn ${c.is_bookmarked ? 'tracked' : ''}" data-bm="${c.course_id}">
+                ${c.is_bookmarked ? '★ 已追蹤' : '☆ 追蹤'}
+              </button>
+              <a class="btn btn-sm" href="checkin.html?course_id=${encodeURIComponent(c.course_id)}" style="text-decoration:none;">前往簽到</a>
+            </div>
+          </div>
+        `).join('');
+
+        listEl.querySelectorAll('[data-bm]').forEach((btn) => {
+          btn.addEventListener('click', () => toggleBookmark(btn.dataset.bm));
+        });
+      } else {
+        listEl.classList.add('hidden');
+        calEl.classList.remove('hidden');
+        renderCalendar(list);
+      }
+    }
+
+    function renderCalendar(courses) {
+      const monthStr = document.getElementById('month-picker').value;
+      const [y, m] = monthStr.split('-').map(Number);
+      const firstDay = new Date(y, m - 1, 1).getDay();
+      const daysInMonth = new Date(y, m, 0).getDate();
+
+      const heads = ['日', '一', '二', '三', '四', '五', '六']
+        .map((d) => `<div class="cal-head">週${d}</div>`).join('');
+
+      let cells = '';
+      for (let i = 0; i < firstDay; i++) {
+        cells += `<div class="cal-cell empty"></div>`;
+      }
+      for (let day = 1; day <= daysInMonth; day++) {
+        const dateKey = `${monthStr}-${String(day).padStart(2, '0')}`;
+        const dayCourses = courses.filter((c) => c.course_date === dateKey);
+        const evHtml = dayCourses.map((c) => `
+          <div class="cal-event ${c.is_bookmarked ? 'tracked' : ''}"
+               title="${c.start_time} ${c.course_name}"
+               onclick="location.href='checkin.html?course_id=${encodeURIComponent(c.course_id)}'">
+            ${c.is_bookmarked ? '★ ' : ''}${c.start_time} ${c.course_name}
+          </div>
+        `).join('');
+        cells += `<div class="cal-cell"><div class="cal-day">${day}</div>${evHtml}</div>`;
+      }
+
+      document.getElementById('course-cal-view').innerHTML = `<div class="cal-grid">${heads}${cells}</div>`;
+    }
+
+    document.getElementById('month-picker').addEventListener('change', (e) => loadCourses(e.target.value));
+    document.getElementById('only-tracked').addEventListener('change', renderCourses);
+    document.getElementById('view-list-btn').addEventListener('click', () => {
+      currentView = 'list';
+      document.getElementById('view-list-btn').classList.add('active');
+      document.getElementById('view-cal-btn').classList.remove('active');
+      renderCourses();
+    });
+    document.getElementById('view-cal-btn').addEventListener('click', () => {
+      currentView = 'cal';
+      document.getElementById('view-cal-btn').classList.add('active');
+      document.getElementById('view-list-btn').classList.remove('active');
+      renderCourses();
+    });
+
+    init();
+  </script>
+</body>
+</html>
