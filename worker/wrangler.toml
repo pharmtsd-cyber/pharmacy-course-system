@@ -1,0 +1,24 @@
+name = "femh-course-api"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+TIMEZONE_OFFSET_HOURS = "8"
+
+# 每日 09:00 (台灣時間 UTC+8 = UTC 01:00) 推播隔日課程至 Teams
+[triggers]
+crons = ["0 1 * * *"]
+
+[[d1_databases]]
+binding = "DB_COURSE"
+database_name = "femh-course-db"
+database_id = "e191c49a-2cdb-48d1-b781-dbb98d5822f9"
+
+[[d1_databases]]
+binding = "DB_USERS"
+database_name = "femh-users-db"
+database_id = "f0695cad-76de-4d0e-b42d-5c6d89fe47ed"
+
+[[r2_buckets]]
+binding = "R2_FILES"
+bucket_name = "femh-course-files"
