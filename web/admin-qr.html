@@ -194,15 +194,25 @@
 
       <!-- 3. 地點與分類分區維護 -->
       <section id="panel-meta" class="card hidden">
-        <h2>地點與分類參數維護（依類別分區）</h2>
-        <div class="sub-tabs">
+        <h2>下拉式參數維護（依所屬資料庫分組）</h2>
+        <div style="font-size:0.86rem; font-weight:700; color:var(--muted); margin-bottom:6px;">📘 課程資料庫（femh-course-db）參數</div>
+        <div class="sub-tabs" style="margin-bottom:10px;">
           <button type="button" class="sub-tab active" data-meta-tab="locations">📍 上課地點</button>
           <button type="button" class="sub-tab" data-meta-tab="course_category">🏷️ 課程分類</button>
           <button type="button" class="sub-tab" data-meta-tab="train_code">📚 訓練類別</button>
           <button type="button" class="sub-tab" data-meta-tab="credit_code">⭐ 積點代碼</button>
-          <button type="button" class="sub-tab" data-meta-tab="staff_dept">🏥 藥師單位</button>
-          <button type="button" class="sub-tab" data-meta-tab="mgmt_role">🪪 藥師職稱</button>
         </div>
+      
+        <div style="font-size:0.86rem; font-weight:700; color:var(--muted); margin-bottom:6px;">👥 人員資料庫（femh-users-db）對應下拉參數</div>
+        <div class="sub-tabs">
+          <button type="button" class="sub-tab" data-meta-tab="staff_status">🟢 在職狀態</button>
+          <button type="button" class="sub-tab" data-meta-tab="staff_dept">🏥 所屬單位</button>
+          <button type="button" class="sub-tab" data-meta-tab="mgmt_role">🪪 藥師職稱</button>
+          <button type="button" class="sub-tab" data-meta-tab="info_level">🔐 資訊層級</button>
+          <button type="button" class="sub-tab" data-meta-tab="student_role">🎓 學員身分</button>
+          <button type="button" class="sub-tab" data-meta-tab="teacher_role">👨‍🏫 教師身分</button>
+        </div>
+        <!-- 下方保留原本的 meta-location-box / meta-option-box / meta-list-area -->
 
         <div id="meta-location-box">
           <form id="location-form" class="grid-2" style="align-items:end;">
