@@ -3,12 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>個人學習成果與達成率統計｜亞東醫院藥學部</title>
+  <title>達成率統計｜亞東醫院藥學部</title>
   <style>
     .wrap { max-width: 1140px; margin: 0 auto; }
     .card { background: var(--card); border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 18px; }
     h2 { margin: 0 0 12px; font-size: 1.15rem; border-bottom: 2px solid var(--bg); padding-bottom: 8px; }
-    h3 { margin: 14px 0 8px; font-size: 1rem; }
+    .mode-switch { display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+    .mode-btn { padding: 8px 16px; border-radius: 8px; border: 1px solid var(--border); background: #fff; cursor: pointer; font-weight: 700; }
+    .mode-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
     .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
     input, select { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.92rem; background: #fff; }
     .btn { background: var(--primary); color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-size: 0.9rem; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-block; }
@@ -16,11 +18,11 @@
     .btn-sm { padding: 6px 12px; font-size: 0.84rem; }
     .btn-success { background: var(--success); }
     .btn-secondary { background: #64748b; }
-    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
     .kpi-box { border: 1px solid var(--border); border-radius: 10px; padding: 14px; background: #fafcff; }
     .kpi-title { font-size: 0.88rem; color: var(--muted); font-weight: 600; }
-    .kpi-val { font-size: 1.7rem; font-weight: 800; color: var(--primary-dark); margin: 4px 0; }
-    .kpi-sub { font-size: 0.86rem; color: var(--text); line-height: 1.45; }
+    .kpi-val { font-size: 1.65rem; font-weight: 800; color: var(--primary-dark); margin: 4px 0; }
+    .kpi-sub { font-size: 0.85rem; }
     .progress-wrap { width: 100%; height: 9px; background: #e5e7eb; border-radius: 999px; overflow: hidden; margin-top: 8px; }
     .progress-bar { height: 100%; background: var(--success); }
     .table-scroll { overflow-x: auto; }
@@ -31,7 +33,6 @@
     .tag-done { background: #dcfce7; color: #166534; }
     .tag-todo { background: #f1f5f9; color: #475569; }
     .tag-pend { background: #fef3c7; color: #92400e; }
-    .msg-err { color: var(--danger); font-weight: 600; font-size: 0.9rem; }
     .hidden { display: none !important; }
     @media print {
       .sidebar, .mobile-topbar, .subpage-bar, .no-print { display: none !important; }
@@ -44,24 +45,19 @@
   <div class="wrap">
     <div id="need-login" class="card hidden">
       <h2 style="margin-top:0;">請先登入</h2>
-      <p>請先返回首頁登入後查看個人學習成果統計。</p>
       <a href="index.html" class="btn">前往首頁</a>
     </div>
 
     <div id="stats-wrap" class="hidden">
       <section class="card no-print">
+        <div class="mode-switch">
+          <button type="button" id="tab-personal" class="mode-btn active">👤 個人學習成果與護照</button>
+          <button type="button" id="tab-dept" class="mode-btn hidden">🏥 藥學部全課程全人數統計（教育組）</button>
+        </div>
+
         <div class="toolbar">
-          <h2 style="margin:0; border:none; padding:0; flex:1; min-width:220px;">學習成果與達成率統計</h2>
-
-          <!-- 教育組可調閱不同人的達成率 -->
-          <span id="edu-pick-user-wrap" class="hidden" style="display:flex; align-items:center; gap:6px;">
-            <label for="target-user-select" style="font-weight:600; font-size:0.9rem;">查詢人員：</label>
-            <select id="target-user-select"></select>
-          </span>
-
           <label for="year-input" style="font-weight:600; font-size:0.9rem;">年度：</label>
           <input id="year-input" type="text" value="2026" style="width:90px;" />
-
           <label for="start-month" style="font-weight:600; font-size:0.9rem;">月份區間：</label>
           <select id="start-month">
             <option value="01" selected>1月</option><option value="02">2月</option><option value="03">3月</option>
@@ -76,382 +72,245 @@
             <option value="07">7月</option><option value="08">8月</option><option value="09">9月</option>
             <option value="10">10月</option><option value="11">11月</option><option value="12" selected>12月</option>
           </select>
-
-          <button type="button" id="btn-load-stats" class="btn">查詢統計</button>
+          <button type="button" id="btn-query" class="btn">查詢</button>
         </div>
-
-        <!-- 每個人都可下載自己的上課紀錄、學習護照與單堂證明 -->
-        <div class="toolbar" style="padding-top:10px; border-top:1px solid var(--border); margin-bottom:0;">
-          <button type="button" id="btn-dl-my-records" class="btn btn-sm btn-success">⬇️ 下載我的上課紀錄 (Excel/CSV)</button>
-          <button type="button" id="btn-gen-my-passport" class="btn btn-sm">📘 產生我的學習護照</button>
-          <select id="my-cert-course-select" style="min-width:200px;"></select>
-          <button type="button" id="btn-gen-my-cert" class="btn btn-sm btn-secondary">🏅 產生我的單堂上課證明</button>
-          <button type="button" id="btn-print-mine" class="btn btn-sm btn-secondary">🖨️ 列印 / 存 PDF</button>
-        </div>
-
-        <div id="stats-error" class="msg-err hidden" style="margin-top:8px;"></div>
       </section>
 
-      <!-- 護照 / 單堂證明輸出區 -->
-      <section id="my-doc-card" class="card hidden">
-        <div id="my-doc-output"></div>
-      </section>
+      <!-- 模式 A：個人視角（達成率統計 ➔ 各積點類別總表 ➔ 課程明細 + 我的學習護照/紀錄/證明） -->
+      <div id="view-personal">
+        <section class="card no-print">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+            <h2 id="personal-title" style="margin:0; border:none; padding:0;">個人達成率統計</h2>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="button" id="btn-dl-my-csv" class="btn btn-sm btn-success">⬇️ 下載我的上課紀錄 (Excel/CSV)</button>
+              <button type="button" id="btn-show-passport" class="btn btn-sm">📘 產生我的學習護照</button>
+              <button type="button" id="btn-print" class="btn btn-sm btn-secondary">🖨️ 列印</button>
+            </div>
+          </div>
+          <div id="personal-kpi" class="kpi-grid">載入中...</div>
+        </section>
 
-      <!-- 區間母群體達成率 -->
-      <section class="card no-print">
-        <h2 id="kpi-heading">個人學習成果與達成率統計</h2>
-        <div id="kpi-grid" class="kpi-grid">載入中...</div>
-      </section>
+        <section id="passport-card" class="card hidden">
+          <div id="passport-box"></div>
+        </section>
 
-      <!-- 教育組專屬：所有課程的上課人數達成率 -->
-      <section id="edu-all-courses-rate-card" class="card hidden no-print">
-        <h2>教育組檢視：所有課程的上課人數達成率</h2>
-        <div id="all-courses-rate-wrap" class="table-scroll">載入中...</div>
-      </section>
+        <section class="card no-print">
+          <h2>各積點類別總表</h2>
+          <div id="personal-credit-table" class="table-scroll">載入中...</div>
+        </section>
 
-      <!-- 各積點類別總表 -->
-      <section class="card no-print">
-        <h2>各積點類別總表（區間總課程基準）</h2>
-        <div id="credit-summary-wrap" class="table-scroll">載入中...</div>
-      </section>
+        <section class="card no-print">
+          <h2>課程明細</h2>
+          <div class="toolbar">
+            <input id="p-search" type="text" placeholder="模糊搜尋課程名稱、講師..." style="min-width:210px;" />
+            <select id="p-status">
+              <option value="ALL">全部狀態</option>
+              <option value="attended">只看已上</option>
+              <option value="unattended">只看未上</option>
+              <option value="pending">只看待覆核</option>
+            </select>
+          </div>
+          <div id="personal-detail-table" class="table-scroll">載入中...</div>
+        </section>
+      </div>
 
-      <!-- 已上 / 未上課程明細 -->
-      <section class="card no-print">
-        <h2>區間課程已上 / 未上明細</h2>
-        <div class="toolbar">
-          <input id="detail-search" type="text" placeholder="模糊搜尋課程名稱、講師、積點..." style="min-width:220px;" />
-          <select id="detail-status">
-            <option value="ALL">全部狀態</option>
-            <option value="attended">只看已上課程</option>
-            <option value="unattended">只看未上課程</option>
-            <option value="pending">只看待覆核課程</option>
-          </select>
-          <select id="detail-category">
-            <option value="ALL">全部分類</option>
-          </select>
-        </div>
-        <div id="detail-table-wrap" class="table-scroll">載入中...</div>
-      </section>
+      <!-- 模式 B：教育組藥學部全課程全人數統計 -->
+      <div id="view-dept" class="hidden">
+        <section class="card">
+          <h2>藥學部全課程全人數統計（基準：在職總人數）</h2>
+          <div id="dept-kpi" class="kpi-grid">載入中...</div>
+        </section>
+
+        <section class="card">
+          <h2>各課程分類開課數與到課率</h2>
+          <div id="dept-cat-table" class="table-scroll">載入中...</div>
+        </section>
+
+        <section class="card">
+          <h2>各課程到課率明細</h2>
+          <div id="dept-course-table" class="table-scroll">載入中...</div>
+        </section>
+      </div>
     </div>
   </div>
 
   <script type="module">
-    import { apiFetch, getUser, renderLayout } from './js/api.js';
+    import { apiFetch, getUser, getViewUser, renderLayout } from './js/api.js';
+    import { downloadExcelCsv } from './js/export-utils.js';
+    import { renderLearningPassportHtml } from './js/doc-renderer.js';
 
-    let currentUser = null;
-    let statsData = null;
-    let myPassportData = null;
-
-    function downloadCsv(filename, rows) {
-      if (!rows || rows.length === 0) return alert('目前沒有可匯出的資料');
-      const headers = Object.keys(rows[0]);
-      const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-      const csv = '\uFEFF' + [
-        headers.map(esc).join(','),
-        ...rows.map((r) => headers.map((h) => esc(r[h])).join(','))
-      ].join('\r\n');
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = filename;
-      a.click();
-      URL.revokeObjectURL(a.href);
-    }
+    let realUser = null;
+    let viewUser = null;
+    let personalStats = null;
 
     async function init() {
-      currentUser = getUser();
-      renderLayout('stats');
+      realUser = getUser();
+      viewUser = getViewUser();
+      await renderLayout('stats');
 
-      if (!currentUser) {
+      if (!realUser) {
         document.getElementById('need-login').classList.remove('hidden');
         return;
       }
 
       document.getElementById('stats-wrap').classList.remove('hidden');
-
-      if (currentUser.is_edu_admin) {
-        document.getElementById('edu-pick-user-wrap').classList.remove('hidden');
-        document.getElementById('edu-all-courses-rate-card').classList.remove('hidden');
-        const uRes = await apiFetch('/api/admin/users');
-        if (uRes.ok) {
-          const sel = document.getElementById('target-user-select');
-          sel.innerHTML = (uRes.data.users || [])
-            .map((u) => `<option value="${u.user_id}" ${u.user_id === currentUser.user_id ? 'selected' : ''}>${u.user_id}｜${u.name}</option>`)
-            .join('');
-        }
+      if (realUser.is_edu_admin) {
+        document.getElementById('tab-dept').classList.remove('hidden');
       }
 
-      await Promise.all([loadStats(), loadMyPassportBundle()]);
+      await loadPersonalStats();
     }
 
-    async function loadMyPassportBundle() {
+    function getRangeParams() {
       const year = document.getElementById('year-input').value.trim() || '2026';
       const sm = document.getElementById('start-month').value;
       const em = document.getElementById('end-month').value;
-      const res = await apiFetch(`/api/me/passport?year=${encodeURIComponent(year)}&start_month=${sm}&end_month=${em}`);
-      if (!res.ok) return;
-      myPassportData = res.data;
-
-      const cSel = document.getElementById('my-cert-course-select');
-      const attended = myPassportData.attended_courses || [];
-      cSel.innerHTML = attended.length
-        ? attended.map((c) => `<option value="${c.course_id}">${c.course_date}｜${c.course_name}</option>`).join('')
-        : `<option value="">此區間尚無已上課程</option>`;
+      return { year, sm, em };
     }
 
-    async function loadStats() {
-      const year = document.getElementById('year-input').value.trim() || String(new Date().getFullYear());
-      const startMonth = document.getElementById('start-month').value;
-      const endMonth = document.getElementById('end-month').value;
-      const targetUserId = currentUser.is_edu_admin
-        ? (document.getElementById('target-user-select')?.value || currentUser.user_id)
-        : currentUser.user_id;
-
-      const errEl = document.getElementById('stats-error');
-      errEl.classList.add('hidden');
-
-      if (Number(startMonth) > Number(endMonth)) {
-        errEl.textContent = '起始月份不可大於結束月份';
-        errEl.classList.remove('hidden');
-        return;
-      }
-
+    async function loadPersonalStats() {
+      const { year, sm, em } = getRangeParams();
       const res = await apiFetch(
-        `/api/stats/me?user_id=${encodeURIComponent(targetUserId)}&year=${encodeURIComponent(year)}&start_month=${encodeURIComponent(startMonth)}&end_month=${encodeURIComponent(endMonth)}`
+        `/api/stats/me?user_id=${encodeURIComponent(viewUser.user_id)}&year=${encodeURIComponent(year)}&start_month=${sm}&end_month=${em}`
       );
-
-      if (!res.ok) {
-        errEl.textContent = res.data.error || '統計資料載入失敗';
-        errEl.classList.remove('hidden');
-        return;
-      }
-
-      statsData = res.data.stats;
-      const pickedLabel = currentUser.is_edu_admin && targetUserId !== currentUser.user_id
-        ? document.getElementById('target-user-select').options[document.getElementById('target-user-select').selectedIndex]?.text || targetUserId
-        : `${currentUser.name}（本人）`;
-      document.getElementById('kpi-heading').textContent = `學習成果與達成率統計 — ${pickedLabel}`;
-
-      renderKpi();
-      renderCreditSummary();
-      populateCategoryFilter();
-      renderCourseDetails();
-
-      if (currentUser.is_edu_admin) {
-        await loadAllCoursesRate(year, startMonth, endMonth);
-      }
-    }
-
-    async function loadAllCoursesRate(year, startMonth, endMonth) {
-      const res = await apiFetch(
-        `/api/admin/courses-attendance-stats?year=${encodeURIComponent(year)}&start_month=${startMonth}&end_month=${endMonth}`
-      );
-      const wrap = document.getElementById('all-courses-rate-wrap');
       if (!res.ok) return;
-      const list = res.data.courses || [];
-      if (!list.length) {
-        wrap.innerHTML = `<p style="color:var(--muted);">此區間尚無課程</p>`;
-        return;
-      }
-      wrap.innerHTML = `
-        <table>
-          <thead>
-            <tr><th>日期</th><th>課程名稱</th><th>積點</th><th>實到人數</th><th>基準人數</th><th>上課人數達成率</th></tr>
-          </thead>
-          <tbody>
-            ${list.map((c) => `
-              <tr>
-                <td>${c.course_date} ${c.start_time}</td>
-                <td><strong>${c.course_name}</strong></td>
-                <td>${c.credit_name}</td>
-                <td>${c.actual_count} 人</td>
-                <td>${c.denominator} 人（${c.denominator_type}）</td>
-                <td><strong>${c.rate_pct}%</strong></td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-      `;
-    }
+      personalStats = res.data.stats;
+      document.getElementById('personal-title').textContent =
+        `個人達成率統計 — ${viewUser.name}（${viewUser.user_id}）`;
 
-    function renderKpi() {
-      const s = statsData.summary;
-      const rangeLabel = `${statsData.year}年 ${statsData.start_month}月～${statsData.end_month}月`;
-      const items = [
-        {
-          title: `完成課程數達成率（${rangeLabel}）`,
-          pct: s.course_achievement_pct,
-          sub: `已上 ${s.attended_courses} 堂 / 未上 ${s.unattended_courses} 堂（區間共 ${s.total_annual_courses} 堂）`
-        },
-        {
-          title: `累計上課時數達成率（${rangeLabel}）`,
-          pct: s.hour_achievement_pct,
-          sub: `已上 ${s.earned_hours} 小時（${s.earned_minutes} 分）／ 區間共 ${s.total_annual_hours} 小時`
-        },
-        {
-          title: '行事曆追蹤課程完成率',
-          pct: s.bookmark_achievement_pct,
-          sub: `追蹤中已完成 ${s.bookmarked_attended} / ${s.bookmarked_total} 堂`
-        }
+      const s = personalStats.summary;
+      const cards = [
+        { title: '完成課程數達成率', pct: s.course_achievement_pct, sub: `已上 ${s.attended_courses} / 共 ${s.total_annual_courses} 堂` },
+        { title: '累計上課時數達成率', pct: s.hour_achievement_pct, sub: `已上 ${s.earned_hours} / 共 ${s.total_annual_hours} 小時` },
+        { title: '追蹤課程完成率', pct: s.bookmark_achievement_pct, sub: `已完成 ${s.bookmarked_attended} / ${s.bookmarked_total} 堂` }
       ];
-
-      document.getElementById('kpi-grid').innerHTML = items.map((it) => `
+      document.getElementById('personal-kpi').innerHTML = cards.map((c) => `
         <div class="kpi-box">
-          <div class="kpi-title">${it.title}</div>
-          <div class="kpi-val">${it.pct}%</div>
-          <div class="kpi-sub">${it.sub}</div>
-          <div class="progress-wrap"><div class="progress-bar" style="width:${Math.min(100, Math.max(0, it.pct))}%;"></div></div>
+          <div class="kpi-title">${c.title}</div>
+          <div class="kpi-val">${c.pct}%</div>
+          <div class="kpi-sub">${c.sub}</div>
+          <div class="progress-wrap"><div class="progress-bar" style="width:${Math.min(100, c.pct)}%;"></div></div>
         </div>
       `).join('');
-    }
 
-    function renderCreditSummary() {
-      const rows = statsData.credit_summary || [];
-      if (rows.length === 0) {
-        document.getElementById('credit-summary-wrap').innerHTML = `<p style="color:var(--muted);">此月份區間尚無課程資料</p>`;
-        return;
-      }
-      document.getElementById('credit-summary-wrap').innerHTML = `
+      document.getElementById('personal-credit-table').innerHTML = `
         <table>
-          <thead><tr><th>積點類別</th><th>區間總堂數</th><th>已上堂數</th><th>未上堂數</th><th>累計時數</th></tr></thead>
+          <thead><tr><th>積點類別</th><th>區間總堂數</th><th>已上</th><th>未上</th><th>累計時數</th></tr></thead>
           <tbody>
-            ${rows.map((r) => `
-              <tr>
-                <td><strong>${r.credit_name}</strong></td>
-                <td>${r.total_courses}</td>
-                <td style="color:var(--success); font-weight:700;">${r.attended_courses}</td>
-                <td>${r.unattended_courses}</td>
-                <td>${r.earned_hours} 小時（${r.earned_minutes} 分）</td>
-              </tr>
-            `).join('')}
+            ${(personalStats.credit_summary || []).map((r) => `
+              <tr><td><strong>${r.credit_name}</strong></td><td>${r.total_courses}</td><td>${r.attended_courses}</td><td>${r.unattended_courses}</td><td>${r.earned_hours} 小時（${r.earned_minutes} 分）</td></tr>
+            `).join('') || '<tr><td colspan="5">無資料</td></tr>'}
           </tbody>
         </table>
       `;
+
+      renderPersonalDetails();
     }
 
-    function populateCategoryFilter() {
-      const sel = document.getElementById('detail-category');
-      const prev = sel.value;
-      const cats = Array.from(new Set((statsData.courses || []).map((c) => c.category_name).filter(Boolean)));
-      sel.innerHTML = `<option value="ALL">全部分類</option>` + cats.map((cat) => `<option value="${cat}">${cat}</option>`).join('');
-      if (cats.includes(prev)) sel.value = prev;
-    }
-
-    function renderCourseDetails() {
-      const kw = document.getElementById('detail-search').value.trim().toLowerCase();
-      const statusFilter = document.getElementById('detail-status').value;
-      const catFilter = document.getElementById('detail-category').value;
-
-      const list = (statsData.courses || []).filter((c) => {
-        if (statusFilter !== 'ALL' && c.attended_status !== statusFilter) return false;
-        if (catFilter !== 'ALL' && c.category_name !== catFilter) return false;
-        if (kw) {
-          const hay = `${c.course_name} ${c.instructor} ${c.credit_name} ${c.course_date}`.toLowerCase();
-          if (!hay.includes(kw)) return false;
-        }
+    function renderPersonalDetails() {
+      const kw = document.getElementById('p-search').value.trim().toLowerCase();
+      const st = document.getElementById('p-status').value;
+      const list = (personalStats?.courses || []).filter((c) => {
+        if (st !== 'ALL' && c.attended_status !== st) return false;
+        if (kw && !`${c.course_name} ${c.instructor} ${c.credit_name}`.toLowerCase().includes(kw)) return false;
         return true;
       });
 
-      if (list.length === 0) {
-        document.getElementById('detail-table-wrap').innerHTML = `<p style="color:var(--muted);">查無符合篩選條件的課程明細</p>`;
-        return;
-      }
-
-      document.getElementById('detail-table-wrap').innerHTML = `
+      document.getElementById('personal-detail-table').innerHTML = `
         <table>
-          <thead><tr><th>狀態</th><th>日期時間</th><th>課程名稱</th><th>分類 / 積點</th><th>時數</th><th>講師</th></tr></thead>
+          <thead><tr><th>狀態</th><th>日期時間</th><th>課程名稱</th><th>積點</th><th>時數</th><th>講師</th></tr></thead>
           <tbody>
             ${list.map((c) => {
-              const badge = c.attended_status === 'attended'
+              const tag = c.attended_status === 'attended'
                 ? `<span class="tag tag-done">已上</span>`
-                : (c.attended_status === 'pending'
-                  ? `<span class="tag tag-pend">待覆核</span>`
-                  : `<span class="tag tag-todo">未上</span>`);
-              return `
-                <tr>
-                  <td>${badge}</td>
-                  <td>${c.course_date} ${c.start_time}</td>
-                  <td><strong>${c.course_name}</strong></td>
-                  <td>${c.category_name} ｜ ${c.credit_name}</td>
-                  <td>${c.duration_minutes} 分</td>
-                  <td>${c.instructor || '-'}</td>
-                </tr>
-              `;
-            }).join('')}
+                : (c.attended_status === 'pending' ? `<span class="tag tag-pend">待覆核</span>` : `<span class="tag tag-todo">未上</span>`);
+              return `<tr><td>${tag}</td><td>${c.course_date} ${c.start_time}</td><td><strong>${c.course_name}</strong></td><td>${c.credit_name}</td><td>${c.duration_minutes} 分</td><td>${c.instructor || '-'}</td></tr>`;
+            }).join('') || '<tr><td colspan="6">無符合課程</td></tr>'}
           </tbody>
         </table>
       `;
     }
 
-    document.getElementById('btn-dl-my-records').addEventListener('click', async () => {
-      await loadMyPassportBundle();
-      downloadCsv(`my_attendance_${currentUser.user_id}.csv`, myPassportData?.records || []);
-    });
+    async function loadDeptStats() {
+      const { year, sm, em } = getRangeParams();
+      const res = await apiFetch(`/api/admin/courses-attendance-stats?year=${encodeURIComponent(year)}&start_month=${sm}&end_month=${em}`);
+      if (!res.ok) return;
+      const d = res.data;
 
-    document.getElementById('btn-gen-my-passport').addEventListener('click', async () => {
-      await loadMyPassportBundle();
-      if (!myPassportData) return;
-      const { user, stats, attended_courses } = myPassportData;
-      const s = stats.summary;
-      document.getElementById('my-doc-card').classList.remove('hidden');
-      document.getElementById('my-doc-output').innerHTML = `
-        <h3 style="margin-top:0;">📘 我的藥師學習護照（${user.name}・${user.user_id}｜${stats.year}年 ${stats.start_month}月～${stats.end_month}月）</h3>
-        <p><strong>已上課程數：</strong>${s.attended_courses} 堂 ／ <strong>累計時數：</strong>${s.earned_hours} 小時（${s.earned_minutes} 分鐘）</p>
-        <h4>積點分類統計</h4>
-        <table><thead><tr><th>積點類別</th><th>區間總堂數</th><th>已上</th><th>未上</th><th>累計時數</th></tr></thead><tbody>
-          ${(stats.credit_summary || []).map((cr) => `<tr><td>${cr.credit_name}</td><td>${cr.total_courses}</td><td>${cr.attended_courses}</td><td>${cr.unattended_courses}</td><td>${cr.earned_hours} 小時（${cr.earned_minutes} 分）</td></tr>`).join('') || '<tr><td colspan="5">無資料</td></tr>'}
-        </tbody></table>
-        <h4>已上課程清單</h4>
-        <table><thead><tr><th>日期時間</th><th>課程名稱</th><th>積點類別</th><th>時數</th></tr></thead><tbody>
-          ${attended_courses.map((c) => `<tr><td>${c.course_date} ${c.start_time}-${c.end_time}</td><td>${c.course_name}</td><td>${c.credit_name}</td><td>${c.duration_minutes} 分</td></tr>`).join('') || '<tr><td colspan="4">尚無已上課程</td></tr>'}
-        </tbody></table>
+      document.getElementById('dept-kpi').innerHTML = `
+        <div class="kpi-box"><div class="kpi-title">藥學部在職總人數</div><div class="kpi-val">${d.active_headcount} 人</div><div class="kpi-sub">各課程應到人數基準</div></div>
+        <div class="kpi-box"><div class="kpi-title">區間總開課數</div><div class="kpi-val">${d.total_courses} 堂</div><div class="kpi-sub">${year}年 ${sm}月～${em}月</div></div>
+        <div class="kpi-box"><div class="kpi-title">總到課率</div><div class="kpi-val">${d.overall_rate_pct}%</div><div class="kpi-sub">實到 ${d.total_actual_attended} / 應到人次 ${d.total_expected_slots}</div></div>
       `;
-    });
 
-    document.getElementById('btn-gen-my-cert').addEventListener('click', async () => {
-      await loadMyPassportBundle();
-      const cid = document.getElementById('my-cert-course-select').value;
-      const course = (myPassportData?.attended_courses || []).find((c) => c.course_id === cid);
-      if (!course) return alert('請先選擇已上課程');
-
-      const u = myPassportData.user;
-      const tpl = myPassportData.template || {};
-      const org = tpl.org_title || '醫療財團法人亞東紀念醫院 藥學部';
-      const title = tpl.cert_title || '藥師繼續教育課程上課證明';
-      const footer = tpl.footer_note || '亞東醫院藥學部 藥學教育組製發';
-      const rawBody = tpl.body_template || '茲證明 {{user_name}}（員工編號：{{user_id}}）參加「{{course_name}}」（{{course_date}}，{{duration_minutes}} 分鐘，積點：{{credit_name}}），特此證明。';
-
-      const filled = rawBody
-        .replaceAll('{{user_name}}', u.name || '')
-        .replaceAll('{{user_id}}', u.user_id || '')
-        .replaceAll('{{department}}', u.department || '藥學部')
-        .replaceAll('{{course_name}}', course.course_name || '')
-        .replaceAll('{{course_date}}', course.course_date || '')
-        .replaceAll('{{start_time}}', course.start_time || '')
-        .replaceAll('{{end_time}}', course.end_time || '')
-        .replaceAll('{{duration_minutes}}', String(course.duration_minutes || 0))
-        .replaceAll('{{credit_name}}', course.credit_name || '');
-
-      document.getElementById('my-doc-card').classList.remove('hidden');
-      document.getElementById('my-doc-output').innerHTML = `
-        <div style="border:2px solid var(--primary); border-radius:12px; padding:24px; background:#fff; line-height:1.9;">
-          <div style="text-align:center; font-size:0.95rem; color:var(--muted);">${org}</div>
-          <h2 style="text-align:center; border:none; font-size:1.4rem; margin:8px 0 18px;">${title}</h2>
-          <p style="font-size:1.02rem;">${filled}</p>
-          <div style="text-align:right; margin-top:24px; font-weight:700;">${footer}</div>
-        </div>
+      document.getElementById('dept-cat-table').innerHTML = `
+        <table>
+          <thead><tr><th>課程分類</th><th>開課數</th><th>實到人次</th><th>應到人次</th><th>分類到課率</th></tr></thead>
+          <tbody>
+            ${(d.by_category || []).map((c) => `
+              <tr><td><strong>${c.category_name}</strong></td><td>${c.course_count} 堂</td><td>${c.actual_total}</td><td>${c.expected_total}</td><td><strong>${c.rate_pct}%</strong></td></tr>
+            `).join('') || '<tr><td colspan="5">無資料</td></tr>'}
+          </tbody>
+        </table>
       `;
+
+      document.getElementById('dept-course-table').innerHTML = `
+        <table>
+          <thead><tr><th>日期</th><th>課程名稱</th><th>分類</th><th>實到人數</th><th>應到人數（在職）</th><th>到課率</th></tr></thead>
+          <tbody>
+            ${(d.courses || []).map((c) => `
+              <tr><td>${c.course_date} ${c.start_time}</td><td><strong>${c.course_name}</strong></td><td>${c.category_name}</td><td>${c.actual_count}</td><td>${c.expected_count}</td><td><strong>${c.rate_pct}%</strong></td></tr>
+            `).join('') || '<tr><td colspan="6">無課程</td></tr>'}
+          </tbody>
+        </table>
+      `;
+    }
+
+    document.getElementById('tab-personal').addEventListener('click', () => {
+      document.getElementById('tab-personal').classList.add('active');
+      document.getElementById('tab-dept').classList.remove('active');
+      document.getElementById('view-personal').classList.remove('hidden');
+      document.getElementById('view-dept').classList.add('hidden');
+      loadPersonalStats();
     });
 
-    document.getElementById('btn-print-mine').addEventListener('click', () => window.print());
+    document.getElementById('tab-dept').addEventListener('click', () => {
+      document.getElementById('tab-dept').classList.add('active');
+      document.getElementById('tab-personal').classList.remove('active');
+      document.getElementById('view-dept').classList.remove('hidden');
+      document.getElementById('view-personal').classList.add('hidden');
+      loadDeptStats();
+    });
 
-    document.getElementById('btn-load-stats').addEventListener('click', loadStats);
-    document.getElementById('target-user-select')?.addEventListener('change', loadStats);
-    document.getElementById('start-month').addEventListener('change', loadStats);
-    document.getElementById('end-month').addEventListener('change', loadStats);
-    document.getElementById('detail-search').addEventListener('input', renderCourseDetails);
-    document.getElementById('detail-status').addEventListener('change', renderCourseDetails);
-    document.getElementById('detail-category').addEventListener('change', renderCourseDetails);
+    document.getElementById('btn-query').addEventListener('click', () => {
+      if (!document.getElementById('view-dept').classList.contains('hidden')) loadDeptStats();
+      else loadPersonalStats();
+    });
+
+    document.getElementById('btn-show-passport').addEventListener('click', () => {
+      if (!personalStats) return;
+      document.getElementById('passport-card').classList.remove('hidden');
+      document.getElementById('passport-box').innerHTML = renderLearningPassportHtml({
+        user: viewUser,
+        stats: personalStats
+      });
+    });
+
+    document.getElementById('btn-dl-my-csv').addEventListener('click', async () => {
+      const { year, sm, em } = getRangeParams();
+      const res = await apiFetch(`/api/me/passport?year=${encodeURIComponent(year)}&start_month=${sm}&end_month=${em}`);
+      if (res.ok) {
+        downloadExcelCsv(
+          `my_records_${realUser.user_id}.csv`,
+          res.data.records || [],
+          ['checkin_time', 'checkout_time', 'reviewed_at']
+        );
+      }
+    });
+
+    document.getElementById('btn-print').addEventListener('click', () => window.print());
+    document.getElementById('p-search').addEventListener('input', renderPersonalDetails);
+    document.getElementById('p-status').addEventListener('change', renderPersonalDetails);
 
     init();
   </script>
