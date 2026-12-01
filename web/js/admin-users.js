@@ -6,6 +6,7 @@ let metaData = { options: [], locations: [] };
 let allUsers = [];
 let currentPassportPayload = null;
 let activeMetaTab = 'locations';
+let userFormMode = 'create'; // 'create' | 'edit'
 
 function getTodayStr() {
   const tw = new Date(Date.now() + 8 * 60 * 60 * 1000);
@@ -14,7 +15,10 @@ function getTodayStr() {
 
 function syncEmailFromUserId() {
   const uid = document.getElementById('uf-id').value.trim().toLowerCase();
-  document.getElementById('uf-email').value = uid ? `femh${uid}@femh.org.tw` : '';
+  const emailEl = document.getElementById('uf-email');
+  if (emailEl) {
+    emailEl.value = uid ? `femh${uid}@femh.org.tw` : '';
+  }
 }
 
 export async function loadAndSyncMeta(onMetaLoaded) {
@@ -98,6 +102,18 @@ async function loadUsersList() {
   renderUsersTable();
 }
 
+function setCreateMode() {
+  userFormMode = 'create';
+  document.getElementById('user-edit-form').reset();
+  const idEl = document.getElementById('uf-id');
+  idEl.readOnly = false;
+  document.getElementById('uf-status').value = '在職';
+  document.getElementById('uf-join').value = getTodayStr();
+  document.getElementById('uf-leave').value = '';
+  document.getElementById('uf-mode-badge').textContent = '模式：新增人員';
+  syncEmailFromUserId();
+}
+
 function renderUsersTable() {
   const kw = (document.getElementById('u-search')?.value || '').trim().toLowerCase();
   const st = document.getElementById('u-status-filter')?.value || 'ALL';
@@ -131,7 +147,7 @@ function renderUsersTable() {
             <td>${u.student_role || '非學員'} / ${u.teacher_role || '非教師'}</td>
             <td>${u.is_admin === '是' ? '是' : '否'}</td>
             <td>${u.join_date || '-'} / ${u.leave_date || '-'}</td>
-            <td>${u.email || '-'}</td>
+            <td>${u.email || `femh${String(u.user_id || '').toLowerCase()}@femh.org.tw`}</td>
             <td>${u.updated_at || '-'}</td>
             <td>
               <button type="button" class="btn btn-sm" data-edit-u="${u.user_id}">編輯</button>
@@ -147,9 +163,11 @@ function renderUsersTable() {
     b.addEventListener('click', () => {
       const u = allUsers.find((x) => x.user_id === b.dataset.editU);
       if (!u) return;
+      userFormMode = 'edit';
       const idEl = document.getElementById('uf-id');
       idEl.value = u.user_id || '';
       idEl.readOnly = true;
+      document.getElementById('uf-mode-badge').textContent = `模式：編輯人員（${u.user_id}）`;
       document.getElementById('uf-name').value = u.name || '';
       document.getElementById('uf-status').value = u.status || '在職';
       document.getElementById('uf-dept').value = u.department || '';
@@ -158,9 +176,10 @@ function renderUsersTable() {
       document.getElementById('uf-student').value = u.student_role || '非學員';
       document.getElementById('uf-teacher').value = u.teacher_role || '非教師';
       document.getElementById('uf-admin').value = u.is_admin || '否';
-      syncEmailFromUserId();
       document.getElementById('uf-join').value = u.join_date || '';
       document.getElementById('uf-leave').value = u.leave_date || '';
+      syncEmailFromUserId();
+      document.getElementById('uf-msg').textContent = '';
     });
   });
 
@@ -245,21 +264,13 @@ export async function initUsersAndMetaAdmin(onMetaLoaded) {
     }
   });
 
-  // 新增人員按鈕：預設在職 + 到職日為今天 + 解除工號唯讀
   document.getElementById('btn-new-user')?.addEventListener('click', () => {
-    document.getElementById('user-edit-form').reset();
-    const idEl = document.getElementById('uf-id');
-    idEl.readOnly = false;
-    idEl.focus();
-    document.getElementById('uf-status').value = '在職';
-    document.getElementById('uf-join').value = getTodayStr();
-    document.getElementById('uf-leave').value = '';
-    syncEmailFromUserId();
+    setCreateMode();
+    document.getElementById('uf-id').focus();
   });
 
   document.getElementById('uf-id')?.addEventListener('input', syncEmailFromUserId);
 
-  // 狀態切換為離職時，自動帶入離職日為今天
   document.getElementById('uf-status')?.addEventListener('change', (e) => {
     if (e.target.value === '離職') {
       document.getElementById('uf-leave').value = getTodayStr();
@@ -270,10 +281,20 @@ export async function initUsersAndMetaAdmin(onMetaLoaded) {
     e.preventDefault();
     const msg = document.getElementById('uf-msg');
     const uid = document.getElementById('uf-id').value.trim().toUpperCase();
-    const autoEmail = `femh${uid.toLowerCase()}@femh.org.tw`;
+
+    if (userFormMode === 'create' && allUsers.some((x) => String(x.user_id || '').toUpperCase() === uid)) {
+      msg.className = 'msg err';
+      msg.textContent = `員工編號「${uid}」已存在，請改用下方清單的「編輯」按鈕修改，避免誤覆蓋`;
+      return;
+    }
+
+    syncEmailFromUserId();
+    const boundEmail = `femh${uid.toLowerCase()}@femh.org.tw`;
+
     const res = await apiFetch('/api/admin/users/save', {
       method: 'POST',
       body: JSON.stringify({
+        is_new: userFormMode === 'create',
         user_id: uid,
         name: document.getElementById('uf-name').value.trim(),
         status: document.getElementById('uf-status').value,
@@ -283,14 +304,18 @@ export async function initUsersAndMetaAdmin(onMetaLoaded) {
         student_role: document.getElementById('uf-student').value,
         teacher_role: document.getElementById('uf-teacher').value,
         is_admin: document.getElementById('uf-admin').value,
-        email: autoEmail,
+        email: boundEmail,
         join_date: document.getElementById('uf-join').value,
         leave_date: document.getElementById('uf-leave').value
       })
     });
+
     msg.className = res.ok ? 'msg ok' : 'msg err';
     msg.textContent = res.ok ? (res.data.message || '人員資料已儲存！') : (res.data.error || '儲存失敗');
-    if (res.ok) await loadUsersList();
+    if (res.ok) {
+      await loadUsersList();
+      if (userFormMode === 'create') setCreateMode();
+    }
   });
 
   document.getElementById('btn-refresh-users')?.addEventListener('click', loadUsersList);
@@ -360,5 +385,6 @@ export async function initUsersAndMetaAdmin(onMetaLoaded) {
 
   document.getElementById('btn-print-doc').addEventListener('click', () => window.print());
 
+  setCreateMode();
   await Promise.all([loadAndSyncMeta(onMetaLoaded), loadUsersList(), loadCertTemplate()]);
 }
