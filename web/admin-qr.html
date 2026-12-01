@@ -10,12 +10,13 @@
     .card { background: var(--card); border-radius: 12px; padding: 18px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 18px; }
     h2 { margin: 0 0 12px; font-size: 1.15rem; border-bottom: 2px solid var(--bg); padding-bottom: 8px; }
     h3 { margin: 14px 0 8px; font-size: 1rem; }
+    h4 { margin: 14px 0 6px; font-size: 0.95rem; }
     .split-layout { display: grid; grid-template-columns: 380px 1fr; gap: 18px; align-items: start; }
     @media (max-width: 900px) { .split-layout { grid-template-columns: 1fr; } }
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
     .form-group { margin-bottom: 12px; }
     label { display: block; font-size: 0.86rem; font-weight: 600; margin-bottom: 4px; }
-    input, select, textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.92rem; font-family: inherit; }
+    input, select, textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.92rem; font-family: inherit; background: #fff; }
     .btn { background: var(--primary); color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-size: 0.9rem; font-weight: 600; cursor: pointer; }
     .btn:hover { background: var(--primary-dark); }
     .btn-sm { padding: 5px 10px; font-size: 0.82rem; }
@@ -42,6 +43,19 @@
     .msg.ok { color: var(--success); }
     .msg.err { color: var(--danger); }
     .hidden { display: none !important; }
+    @media print {
+      .sidebar, .mobile-topbar, .subpage-bar, .sub-tabs,
+      #panel-passport > h2:first-child,
+      #panel-passport > div:first-of-type,
+      #panel-passport > h2:nth-of-type(2),
+      #panel-passport > .grid-2,
+      #panel-passport > div:nth-of-type(3),
+      #panel-passport > div:nth-of-type(4),
+      #panel-passport > h3,
+      #cert-tpl-form { display: none !important; }
+      .main-area { padding: 0 !important; }
+      .card { box-shadow: none !important; padding: 0 !important; }
+    }
   </style>
 </head>
 <body>
@@ -57,6 +71,7 @@
         <button type="button" class="sub-tab active" data-panel="panel-courses">📋 課程清單與左右管理</button>
         <button type="button" class="sub-tab" data-panel="panel-create">➕ 新增課程（含範本套用）</button>
         <button type="button" class="sub-tab" data-panel="panel-meta">⚙️ 下拉選單與地點維護</button>
+        <button type="button" class="sub-tab" data-panel="panel-passport">📄 報表匯出與學習護照</button>
       </div>
 
       <!-- 分頁 1：左右兩半（左課程清單 + 篩選，右課程編輯/刪除/QR/遠距覆核/Teams推播） -->
@@ -355,6 +370,83 @@
           <div id="loc-msg" class="msg"></div>
         </form>
       </section>
+
+      <!-- 分頁 4：報表匯出與個人證明 / 學習護照 -->
+      <section id="panel-passport" class="card hidden">
+        <h2>1. 匯出課程清單與簽到紀錄（Excel / CSV）</h2>
+        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:18px;">
+          <button type="button" id="btn-export-courses" class="btn btn-sm">⬇️ 下載課程清單 Excel (CSV)</button>
+          <button type="button" id="btn-export-records" class="btn btn-sm btn-success">⬇️ 下載簽到紀錄 Excel (CSV)</button>
+        </div>
+
+        <h2>2. 個人上課證明 / 月份區間或整年學習護照</h2>
+        <div class="grid-2">
+          <div class="form-group">
+            <label for="pp-user">選擇人員</label>
+            <select id="pp-user"></select>
+          </div>
+          <div class="form-group">
+            <label for="pp-year">年度</label>
+            <input id="pp-year" type="text" value="2026" />
+          </div>
+          <div class="form-group">
+            <label for="pp-start-m">起始月份</label>
+            <select id="pp-start-m">
+              <option value="01" selected>1月</option><option value="02">2月</option><option value="03">3月</option>
+              <option value="04">4月</option><option value="05">5月</option><option value="06">6月</option>
+              <option value="07">7月</option><option value="08">8月</option><option value="09">9月</option>
+              <option value="10">10月</option><option value="11">11月</option><option value="12">12月</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="pp-end-m">結束月份</label>
+            <select id="pp-end-m">
+              <option value="01">1月</option><option value="02">2月</option><option value="03">3月</option>
+              <option value="04">4月</option><option value="05">5月</option><option value="06">6月</option>
+              <option value="07">7月</option><option value="08">8月</option><option value="09">9月</option>
+              <option value="10">10月</option><option value="11">11月</option><option value="12" selected>12月</option>
+            </select>
+          </div>
+        </div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button type="button" id="btn-gen-passport" class="btn btn-sm">產生學習護照（區間/整年統計與清單）</button>
+          <button type="button" id="btn-print-doc" class="btn btn-sm btn-secondary">🖨️ 列印 / 另存 PDF</button>
+        </div>
+
+        <div id="passport-output" style="margin-top:16px;"></div>
+
+        <div style="margin-top:16px; padding-top:14px; border-top:1px solid var(--border);">
+          <label for="single-cert-course">選擇單堂已上課程，套用下方範本產生單堂證明</label>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <select id="single-cert-course" style="flex:1; min-width:220px;"></select>
+            <button type="button" id="btn-gen-single-cert" class="btn btn-sm">產生單堂上課證明</button>
+          </div>
+        </div>
+
+        <h3 style="margin-top:24px;">3. 單堂上課證明範本設定（可自訂修改）</h3>
+        <form id="cert-tpl-form">
+          <div class="grid-2">
+            <div class="form-group">
+              <label for="tpl-org">機構抬頭</label>
+              <input id="tpl-org" type="text" />
+            </div>
+            <div class="form-group">
+              <label for="tpl-title">證明標題</label>
+              <input id="tpl-title" type="text" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="tpl-body">證明內文範本（可用變數：{{user_name}}、{{user_id}}、{{department}}、{{course_name}}、{{course_date}}、{{start_time}}、{{end_time}}、{{duration_minutes}}、{{credit_name}}）</label>
+            <textarea id="tpl-body" rows="3"></textarea>
+          </div>
+          <div class="form-group">
+            <label for="tpl-footer">落款單位</label>
+            <input id="tpl-footer" type="text" />
+          </div>
+          <button type="submit" class="btn btn-sm">儲存單堂證明範本</button>
+          <div id="cert-tpl-msg" class="msg"></div>
+        </form>
+      </section>
     </div>
   </div>
 
@@ -367,6 +459,7 @@
     let metaData = { options: [], locations: [] };
     let templates = [];
     let qrTimer = null;
+    let currentPassportPayload = null;
 
     function getCurrentMonthStr() {
       const now = new Date();
@@ -386,6 +479,22 @@
       return res.data.key;
     }
 
+    function downloadCsv(filename, rows) {
+      if (!rows || rows.length === 0) return alert('目前沒有可匯出的資料');
+      const headers = Object.keys(rows[0]);
+      const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const csv = '\uFEFF' + [
+        headers.map(esc).join(','),
+        ...rows.map((r) => headers.map((h) => esc(r[h])).join(','))
+      ].join('\r\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+
     async function init() {
       const user = getUser();
       renderLayout('admin');
@@ -399,14 +508,20 @@
       document.getElementById('filter-month').value = getCurrentMonthStr();
       document.getElementById('c-date').value = new Date().toISOString().slice(0, 10);
 
-      await Promise.all([loadMeta(), loadTemplates(), loadCourses(getCurrentMonthStr()), loadTeamsStatus()]);
+      await Promise.all([
+        loadMeta(),
+        loadTemplates(),
+        loadCourses(getCurrentMonthStr()),
+        loadTeamsStatus(),
+        loadPassportInit()
+      ]);
     }
 
     document.querySelectorAll('.sub-tab').forEach((tab) => {
       tab.addEventListener('click', () => {
         document.querySelectorAll('.sub-tab').forEach((t) => t.classList.remove('active'));
         tab.classList.add('active');
-        ['panel-courses', 'panel-create', 'panel-meta'].forEach((id) => {
+        ['panel-courses', 'panel-create', 'panel-meta', 'panel-passport'].forEach((id) => {
           document.getElementById(id).classList.toggle('hidden', id !== tab.dataset.panel);
         });
       });
@@ -687,7 +802,7 @@
       if (!res.ok) return alert(res.data.error || '產生失敗');
 
       const { token_id, expires_at } = res.data.qr;
-      const qrUrl = `${location.origin}/checkin.html?course_id=${encodeURIComponent(selectedCourseId)}&qr_token=${encodeURIComponent(token_id)}`;
+      const qrUrl = `${location.origin}/checkin.html?qr_token=${encodeURIComponent(token_id)}`;
       document.getElementById('qr-box').classList.remove('hidden');
       document.getElementById('qr-token-text').textContent = token_id;
 
@@ -880,6 +995,127 @@
         await loadMeta();
       }
     });
+
+    // === 報表匯出、學習護照與單堂證明 ===
+    async function loadPassportInit() {
+      const [uRes, tRes] = await Promise.all([
+        apiFetch('/api/admin/users'),
+        apiFetch('/api/admin/cert-template')
+      ]);
+      if (uRes.ok) {
+        const sel = document.getElementById('pp-user');
+        sel.innerHTML = (uRes.data.users || [])
+          .map((u) => `<option value="${u.user_id}">${u.user_id}｜${u.name}（${u.department || ''}）</option>`)
+          .join('');
+      }
+      if (tRes.ok && tRes.data.template) {
+        const t = tRes.data.template;
+        document.getElementById('tpl-org').value = t.org_title || '';
+        document.getElementById('tpl-title').value = t.cert_title || '';
+        document.getElementById('tpl-body').value = t.body_template || '';
+        document.getElementById('tpl-footer').value = t.footer_note || '';
+      }
+    }
+
+    document.getElementById('btn-export-courses').addEventListener('click', async () => {
+      const res = await apiFetch('/api/admin/export-data');
+      if (res.ok) downloadCsv(`femh_courses_${new Date().toISOString().slice(0, 10)}.csv`, res.data.courses || []);
+    });
+
+    document.getElementById('btn-export-records').addEventListener('click', async () => {
+      const res = await apiFetch('/api/admin/export-data');
+      if (res.ok) downloadCsv(`femh_attendance_${new Date().toISOString().slice(0, 10)}.csv`, res.data.records || []);
+    });
+
+    document.getElementById('btn-gen-passport').addEventListener('click', async () => {
+      const userId = document.getElementById('pp-user').value;
+      const year = document.getElementById('pp-year').value.trim() || '2026';
+      const sm = document.getElementById('pp-start-m').value;
+      const em = document.getElementById('pp-end-m').value;
+      const res = await apiFetch(
+        `/api/admin/passport?user_id=${encodeURIComponent(userId)}&year=${encodeURIComponent(year)}&start_month=${sm}&end_month=${em}`
+      );
+      if (!res.ok) return alert(res.data.error || '載入失敗');
+
+      currentPassportPayload = res.data;
+      const { user, stats, attended_courses } = res.data;
+      const s = stats.summary;
+
+      const cSel = document.getElementById('single-cert-course');
+      cSel.innerHTML = attended_courses.length
+        ? attended_courses.map((c) => `<option value="${c.course_id}">${c.course_date}｜${c.course_name}（${c.duration_minutes}分）</option>`).join('')
+        : `<option value="">此期間尚無已上課程</option>`;
+
+      const creditRows = (stats.credit_summary || []).map((cr) =>
+        `<tr><td>${cr.credit_name}</td><td>${cr.total_courses}</td><td>${cr.attended_courses}</td><td>${cr.unattended_courses}</td><td>${cr.earned_hours} 小時（${cr.earned_minutes} 分）</td></tr>`
+      ).join('');
+
+      const courseRows = attended_courses.map((c) =>
+        `<tr><td>${c.course_date} ${c.start_time}-${c.end_time}</td><td>${c.course_name}</td><td>${c.credit_name}</td><td>${c.duration_minutes} 分</td></tr>`
+      ).join('');
+
+      document.getElementById('passport-output').innerHTML = `
+        <div style="border:1px solid var(--border); border-radius:10px; padding:16px; background:#fff;">
+          <h3 style="margin-top:0;">📘 藥師學習護照（${user.name}・${user.user_id}｜${year}年 ${sm}月～${em}月）</h3>
+          <p><strong>已上課程數：</strong>${s.attended_courses} 堂 ／ <strong>累計時數：</strong>${s.earned_hours} 小時（${s.earned_minutes} 分鐘）</p>
+          <h4>積點分類統計</h4>
+          <table><thead><tr><th>積點類別</th><th>區間總堂數</th><th>已上</th><th>未上</th><th>累計時數</th></tr></thead><tbody>${creditRows || '<tr><td colspan="5">無資料</td></tr>'}</tbody></table>
+          <h4>已上課程清單</h4>
+          <table><thead><tr><th>日期時間</th><th>課程名稱</th><th>積點類別</th><th>時數</th></tr></thead><tbody>${courseRows || '<tr><td colspan="4">無已上課程</td></tr>'}</tbody></table>
+        </div>
+      `;
+    });
+
+    document.getElementById('btn-gen-single-cert').addEventListener('click', () => {
+      if (!currentPassportPayload) return alert('請先按「產生學習護照」載入人員與課程');
+      const cid = document.getElementById('single-cert-course').value;
+      const course = (currentPassportPayload.attended_courses || []).find((c) => c.course_id === cid);
+      if (!course) return alert('請先選擇已上課程');
+
+      const u = currentPassportPayload.user;
+      const org = document.getElementById('tpl-org').value;
+      const title = document.getElementById('tpl-title').value;
+      const footer = document.getElementById('tpl-footer').value;
+      const rawBody = document.getElementById('tpl-body').value;
+
+      const filled = rawBody
+        .replaceAll('{{user_name}}', u.name || '')
+        .replaceAll('{{user_id}}', u.user_id || '')
+        .replaceAll('{{department}}', u.department || '藥學部')
+        .replaceAll('{{course_name}}', course.course_name || '')
+        .replaceAll('{{course_date}}', course.course_date || '')
+        .replaceAll('{{start_time}}', course.start_time || '')
+        .replaceAll('{{end_time}}', course.end_time || '')
+        .replaceAll('{{duration_minutes}}', String(course.duration_minutes || 0))
+        .replaceAll('{{credit_name}}', course.credit_name || '');
+
+      document.getElementById('passport-output').innerHTML = `
+        <div style="border:2px solid var(--primary); border-radius:12px; padding:24px; background:#fff; line-height:1.9;">
+          <div style="text-align:center; font-size:0.95rem; color:var(--muted);">${org}</div>
+          <h2 style="text-align:center; border:none; font-size:1.4rem; margin:8px 0 18px;">${title}</h2>
+          <p style="font-size:1.02rem;">${filled}</p>
+          <div style="text-align:right; margin-top:24px; font-weight:700;">${footer}</div>
+        </div>
+      `;
+    });
+
+    document.getElementById('cert-tpl-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById('cert-tpl-msg');
+      const res = await apiFetch('/api/admin/cert-template', {
+        method: 'POST',
+        body: JSON.stringify({
+          org_title: document.getElementById('tpl-org').value.trim(),
+          cert_title: document.getElementById('tpl-title').value.trim(),
+          body_template: document.getElementById('tpl-body').value,
+          footer_note: document.getElementById('tpl-footer').value.trim()
+        })
+      });
+      msg.className = res.ok ? 'msg ok' : 'msg err';
+      msg.textContent = res.ok ? '單堂上課證明範本已儲存！' : (res.data.error || '儲存失敗');
+    });
+
+    document.getElementById('btn-print-doc').addEventListener('click', () => window.print());
 
     document.getElementById('filter-month').addEventListener('change', (e) => loadCourses(e.target.value));
     document.getElementById('btn-show-all-months').addEventListener('click', () => {
