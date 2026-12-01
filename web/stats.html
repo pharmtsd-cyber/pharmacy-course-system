@@ -5,27 +5,29 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>個人學習成果與達成率統計｜亞東醫院藥學部</title>
   <style>
-    .wrap { max-width: 1100px; margin: 0 auto; }
+    .wrap { max-width: 1120px; margin: 0 auto; }
     .card { background: var(--card); border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 18px; }
     h2 { margin: 0 0 12px; font-size: 1.15rem; border-bottom: 2px solid var(--bg); padding-bottom: 8px; }
     .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
-    input, select { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.92rem; }
-    .btn { background: var(--primary); color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-size: 0.9rem; font-weight: 600; cursor: pointer; }
+    input, select { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.92rem; background: #fff; }
+    .btn { background: var(--primary); color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-size: 0.9rem; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-block; }
     .btn:hover { background: var(--primary-dark); }
-    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
     .kpi-box { border: 1px solid var(--border); border-radius: 10px; padding: 14px; background: #fafcff; }
     .kpi-title { font-size: 0.88rem; color: var(--muted); font-weight: 600; }
     .kpi-val { font-size: 1.7rem; font-weight: 800; color: var(--primary-dark); margin: 4px 0; }
-    .kpi-sub { font-size: 0.86rem; color: var(--text); }
+    .kpi-sub { font-size: 0.86rem; color: var(--text); line-height: 1.45; }
     .progress-wrap { width: 100%; height: 9px; background: #e5e7eb; border-radius: 999px; overflow: hidden; margin-top: 8px; }
-    .progress-bar { height: 100%; background: var(--success); }
-    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    .progress-bar { height: 100%; background: var(--success); transition: width 0.25s ease; }
+    .table-scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; min-width: 560px; }
     th, td { border-bottom: 1px solid var(--border); padding: 9px 10px; text-align: left; font-size: 0.88rem; }
-    th { background: #f8fafc; color: var(--muted); }
+    th { background: #f8fafc; color: var(--muted); font-weight: 700; }
     .tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 700; }
     .tag-done { background: #dcfce7; color: #166534; }
     .tag-todo { background: #f1f5f9; color: #475569; }
     .tag-pend { background: #fef3c7; color: #92400e; }
+    .msg-err { color: var(--danger); font-weight: 600; font-size: 0.9rem; }
     .hidden { display: none !important; }
   </style>
 </head>
@@ -34,32 +36,65 @@
     <div id="need-login" class="card hidden">
       <h2 style="margin-top:0;">請先登入</h2>
       <p>請先返回首頁登入後查看個人學習成果統計。</p>
-      <a href="index.html" class="btn" style="text-decoration:none; display:inline-block;">前往首頁</a>
+      <a href="index.html" class="btn">前往首頁</a>
     </div>
 
     <div id="stats-wrap" class="hidden">
-      <!-- 年度總課程母群體達成率 -->
+      <!-- 區間母群體達成率 -->
       <section class="card">
         <div class="toolbar">
-          <h2 style="margin:0; border:none; padding:0; flex:1;">年度總課程母群體｜個人學習成果統計</h2>
-          <label for="year-input" style="font-weight:600; font-size:0.9rem;">統計年度：</label>
-          <input id="year-input" type="text" value="2026" style="width:95px;" />
-          <button type="button" id="btn-load-stats" class="btn">重新計算</button>
+          <h2 style="margin:0; border:none; padding:0; flex:1; min-width:220px;">個人學習成果與達成率統計</h2>
+          <label for="year-input" style="font-weight:600; font-size:0.9rem;">年度：</label>
+          <input id="year-input" type="text" value="2026" style="width:90px;" />
+
+          <label for="start-month" style="font-weight:600; font-size:0.9rem;">月份區間：</label>
+          <select id="start-month">
+            <option value="01" selected>1月</option>
+            <option value="02">2月</option>
+            <option value="03">3月</option>
+            <option value="04">4月</option>
+            <option value="05">5月</option>
+            <option value="06">6月</option>
+            <option value="07">7月</option>
+            <option value="08">8月</option>
+            <option value="09">9月</option>
+            <option value="10">10月</option>
+            <option value="11">11月</option>
+            <option value="12">12月</option>
+          </select>
+          <span>～</span>
+          <select id="end-month">
+            <option value="01">1月</option>
+            <option value="02">2月</option>
+            <option value="03">3月</option>
+            <option value="04">4月</option>
+            <option value="05">5月</option>
+            <option value="06">6月</option>
+            <option value="07">7月</option>
+            <option value="08">8月</option>
+            <option value="09">9月</option>
+            <option value="10">10月</option>
+            <option value="11">11月</option>
+            <option value="12" selected>12月</option>
+          </select>
+
+          <button type="button" id="btn-load-stats" class="btn">查詢統計</button>
         </div>
+        <div id="stats-error" class="msg-err hidden"></div>
         <div id="kpi-grid" class="kpi-grid">載入中...</div>
       </section>
 
       <!-- 各積點類別總表 -->
       <section class="card">
-        <h2>各積點類別總表（年度總課程基準）</h2>
-        <div id="credit-summary-wrap">載入中...</div>
+        <h2>各積點類別總表（區間總課程基準）</h2>
+        <div id="credit-summary-wrap" class="table-scroll">載入中...</div>
       </section>
 
       <!-- 已上 / 未上課程明細 -->
       <section class="card">
-        <h2>年度課程已上 / 未上明細</h2>
+        <h2>區間課程已上 / 未上明細</h2>
         <div class="toolbar">
-          <input id="detail-search" type="text" placeholder="模糊搜尋課程名稱、講師..." style="min-width:210px;" />
+          <input id="detail-search" type="text" placeholder="模糊搜尋課程名稱、講師、積點..." style="min-width:220px;" />
           <select id="detail-status">
             <option value="ALL">全部狀態</option>
             <option value="attended">只看已上課程</option>
@@ -70,7 +105,7 @@
             <option value="ALL">全部分類</option>
           </select>
         </div>
-        <div id="detail-table-wrap">載入中...</div>
+        <div id="detail-table-wrap" class="table-scroll">載入中...</div>
       </section>
     </div>
   </div>
@@ -95,8 +130,27 @@
 
     async function loadStats() {
       const year = document.getElementById('year-input').value.trim() || String(new Date().getFullYear());
-      const res = await apiFetch(`/api/stats/me?year=${encodeURIComponent(year)}`);
-      if (!res.ok) return;
+      const startMonth = document.getElementById('start-month').value;
+      const endMonth = document.getElementById('end-month').value;
+      const errEl = document.getElementById('stats-error');
+      errEl.classList.add('hidden');
+
+      if (Number(startMonth) > Number(endMonth)) {
+        errEl.textContent = '起始月份不可大於結束月份';
+        errEl.classList.remove('hidden');
+        return;
+      }
+
+      const res = await apiFetch(
+        `/api/stats/me?year=${encodeURIComponent(year)}&start_month=${encodeURIComponent(startMonth)}&end_month=${encodeURIComponent(endMonth)}`
+      );
+
+      if (!res.ok) {
+        errEl.textContent = res.data.error || '統計資料載入失敗';
+        errEl.classList.remove('hidden');
+        return;
+      }
+
       statsData = res.data.stats;
       renderKpi();
       renderCreditSummary();
@@ -106,16 +160,17 @@
 
     function renderKpi() {
       const s = statsData.summary;
+      const rangeLabel = `${statsData.year}年 ${statsData.start_month}月～${statsData.end_month}月`;
       const items = [
         {
-          title: '完成課程數達成率（依年度總課程）',
+          title: `完成課程數達成率（${rangeLabel}）`,
           pct: s.course_achievement_pct,
-          sub: `已上 ${s.attended_courses} 堂 / 未上 ${s.unattended_courses} 堂（年度共 ${s.total_annual_courses} 堂）`
+          sub: `已上 ${s.attended_courses} 堂 / 未上 ${s.unattended_courses} 堂（區間共 ${s.total_annual_courses} 堂）`
         },
         {
-          title: '累計上課時數達成率（依年度總時數）',
+          title: `累計上課時數達成率（${rangeLabel}）`,
           pct: s.hour_achievement_pct,
-          sub: `已上 ${s.earned_hours} 小時（${s.earned_minutes} 分）／ 年度共 ${s.total_annual_hours} 小時`
+          sub: `已上 ${s.earned_hours} 小時（${s.earned_minutes} 分）／ 區間共 ${s.total_annual_hours} 小時`
         },
         {
           title: '行事曆追蹤課程完成率',
@@ -129,7 +184,7 @@
           <div class="kpi-title">${it.title}</div>
           <div class="kpi-val">${it.pct}%</div>
           <div class="kpi-sub">${it.sub}</div>
-          <div class="progress-wrap"><div class="progress-bar" style="width:${Math.min(100, it.pct)}%;"></div></div>
+          <div class="progress-wrap"><div class="progress-bar" style="width:${Math.min(100, Math.max(0, it.pct))}%;"></div></div>
         </div>
       `).join('');
     }
@@ -137,7 +192,7 @@
     function renderCreditSummary() {
       const rows = statsData.credit_summary || [];
       if (rows.length === 0) {
-        document.getElementById('credit-summary-wrap').innerHTML = `<p style="color:var(--muted);">此年度尚無課程資料</p>`;
+        document.getElementById('credit-summary-wrap').innerHTML = `<p style="color:var(--muted);">此月份區間尚無課程資料</p>`;
         return;
       }
       document.getElementById('credit-summary-wrap').innerHTML = `
@@ -145,7 +200,7 @@
           <thead>
             <tr>
               <th>積點類別</th>
-              <th>年度總堂數</th>
+              <th>區間總堂數</th>
               <th>已上堂數</th>
               <th>未上堂數</th>
               <th>累計時數</th>
@@ -230,6 +285,8 @@
     }
 
     document.getElementById('btn-load-stats').addEventListener('click', loadStats);
+    document.getElementById('start-month').addEventListener('change', loadStats);
+    document.getElementById('end-month').addEventListener('change', loadStats);
     document.getElementById('detail-search').addEventListener('input', renderCourseDetails);
     document.getElementById('detail-status').addEventListener('change', renderCourseDetails);
     document.getElementById('detail-category').addEventListener('change', renderCourseDetails);
