@@ -7,6 +7,16 @@ let allUsers = [];
 let currentPassportPayload = null;
 let activeMetaTab = 'locations';
 
+function getTodayStr() {
+  const tw = new Date(Date.now() + 8 * 60 * 60 * 1000);
+  return tw.toISOString().slice(0, 10);
+}
+
+function syncEmailFromUserId() {
+  const uid = document.getElementById('uf-id').value.trim().toLowerCase();
+  document.getElementById('uf-email').value = uid ? `femh${uid}@femh.org.tw` : '';
+}
+
 export async function loadAndSyncMeta(onMetaLoaded) {
   const res = await apiFetch('/api/meta');
   if (!res.ok) return;
@@ -28,10 +38,12 @@ function populateUserDropdowns() {
     if (prev && items.includes(prev)) sel.value = prev;
   };
 
+  fillSelect('uf-status', 'staff_status', ['在職', '離職']);
   fillSelect('uf-dept', 'staff_dept', ['藥學教育組', '門診藥局', '住院藥局', '急診藥局', '調劑組', '臨床藥學組']);
   fillSelect('uf-mgmt', 'mgmt_role', ['一般藥師', '組長', '總藥師', '主任']);
+  fillSelect('uf-level', 'info_level', ['A', 'B', 'C']);
   fillSelect('uf-student', 'student_role', ['非學員', 'PGY', '實習生']);
-  fillSelect('uf-teacher', 'teacher_role', ['非教師', '臨床教師']);
+  fillSelect('uf-teacher', 'teacher_role', ['非教師', '臨床教師', '指導藥師']);
 }
 
 function renderMetaMaintenanceArea() {
@@ -123,8 +135,7 @@ function renderUsersTable() {
             <td>${u.updated_at || '-'}</td>
             <td>
               <button type="button" class="btn btn-sm" data-edit-u="${u.user_id}">編輯</button>
-              <button type="button" class="btn btn-sm btn-secondary" data-reset-pwd="${u.user_id}">重設密碼為工號</button>
-              <button type="button" class="btn btn-sm btn-danger" data-del-u="${u.user_id}">刪除</button>
+              <button type="button" class="btn btn-sm btn-secondary" data-reset-pwd="${u.user_id}">重設</button>
             </td>
           </tr>
         `).join('') || '<tr><td colspan="12">查無符合條件的人員資料</td></tr>'}
@@ -136,7 +147,9 @@ function renderUsersTable() {
     b.addEventListener('click', () => {
       const u = allUsers.find((x) => x.user_id === b.dataset.editU);
       if (!u) return;
-      document.getElementById('uf-id').value = u.user_id || '';
+      const idEl = document.getElementById('uf-id');
+      idEl.value = u.user_id || '';
+      idEl.readOnly = true;
       document.getElementById('uf-name').value = u.name || '';
       document.getElementById('uf-status').value = u.status || '在職';
       document.getElementById('uf-dept').value = u.department || '';
@@ -145,7 +158,7 @@ function renderUsersTable() {
       document.getElementById('uf-student').value = u.student_role || '非學員';
       document.getElementById('uf-teacher').value = u.teacher_role || '非教師';
       document.getElementById('uf-admin').value = u.is_admin || '否';
-      document.getElementById('uf-email').value = u.email || '';
+      syncEmailFromUserId();
       document.getElementById('uf-join').value = u.join_date || '';
       document.getElementById('uf-leave').value = u.leave_date || '';
     });
@@ -161,15 +174,6 @@ function renderUsersTable() {
       });
       if (r.ok) alert(`已將 ${uid} 密碼重設為預設值（${r.data.default_password}）`);
       else alert(r.data.error || '重設失敗');
-    });
-  });
-
-  document.querySelectorAll('[data-del-u]').forEach((b) => {
-    b.addEventListener('click', async () => {
-      if (!confirm(`確定要永久刪除員工「${b.dataset.delU}」嗎？`)) return;
-      const r = await apiFetch(`/api/admin/users/${encodeURIComponent(b.dataset.delU)}`, { method: 'DELETE' });
-      if (r.ok) await loadUsersList();
-      else alert(r.data.error || '刪除失敗');
     });
   });
 }
@@ -241,13 +245,36 @@ export async function initUsersAndMetaAdmin(onMetaLoaded) {
     }
   });
 
+  // 新增人員按鈕：預設在職 + 到職日為今天 + 解除工號唯讀
+  document.getElementById('btn-new-user')?.addEventListener('click', () => {
+    document.getElementById('user-edit-form').reset();
+    const idEl = document.getElementById('uf-id');
+    idEl.readOnly = false;
+    idEl.focus();
+    document.getElementById('uf-status').value = '在職';
+    document.getElementById('uf-join').value = getTodayStr();
+    document.getElementById('uf-leave').value = '';
+    syncEmailFromUserId();
+  });
+
+  document.getElementById('uf-id')?.addEventListener('input', syncEmailFromUserId);
+
+  // 狀態切換為離職時，自動帶入離職日為今天
+  document.getElementById('uf-status')?.addEventListener('change', (e) => {
+    if (e.target.value === '離職') {
+      document.getElementById('uf-leave').value = getTodayStr();
+    }
+  });
+
   document.getElementById('user-edit-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const msg = document.getElementById('uf-msg');
+    const uid = document.getElementById('uf-id').value.trim().toUpperCase();
+    const autoEmail = `femh${uid.toLowerCase()}@femh.org.tw`;
     const res = await apiFetch('/api/admin/users/save', {
       method: 'POST',
       body: JSON.stringify({
-        user_id: document.getElementById('uf-id').value.trim().toUpperCase(),
+        user_id: uid,
         name: document.getElementById('uf-name').value.trim(),
         status: document.getElementById('uf-status').value,
         department: document.getElementById('uf-dept').value,
@@ -256,7 +283,7 @@ export async function initUsersAndMetaAdmin(onMetaLoaded) {
         student_role: document.getElementById('uf-student').value,
         teacher_role: document.getElementById('uf-teacher').value,
         is_admin: document.getElementById('uf-admin').value,
-        email: document.getElementById('uf-email').value.trim(),
+        email: autoEmail,
         join_date: document.getElementById('uf-join').value,
         leave_date: document.getElementById('uf-leave').value
       })
@@ -267,9 +294,6 @@ export async function initUsersAndMetaAdmin(onMetaLoaded) {
   });
 
   document.getElementById('btn-refresh-users')?.addEventListener('click', loadUsersList);
-  document.getElementById('btn-clear-user-form').addEventListener('click', () => {
-    document.getElementById('user-edit-form').reset();
-  });
   document.getElementById('u-search')?.addEventListener('input', renderUsersTable);
   document.getElementById('u-status-filter')?.addEventListener('change', renderUsersTable);
 
