@@ -6,7 +6,7 @@ let metaData = { options: [], locations: [] };
 let allUsers = [];
 let currentPassportPayload = null;
 let activeMetaTab = 'locations';
-let userFormMode = 'create'; // 'create' | 'edit'
+let userFormMode = 'create';
 
 function getTodayStr() {
   const tw = new Date(Date.now() + 8 * 60 * 60 * 1000);
@@ -27,26 +27,27 @@ export async function loadAndSyncMeta(onMetaLoaded) {
   metaData = res.data;
   if (typeof onMetaLoaded === 'function') onMetaLoaded(metaData);
   renderMetaMaintenanceArea();
-  populateUserDropdowns();
+  populateUserDropdowns(true);
 }
 
-function populateUserDropdowns() {
+function populateUserDropdowns(defaultFirst = false) {
   const opts = metaData.options || [];
   const fillSelect = (elId, cat, defaults) => {
     const sel = document.getElementById(elId);
     if (!sel) return;
     const list = opts.filter((o) => o.category === cat);
     const items = list.length ? list.map((o) => o.name) : defaults;
-    const prev = sel.value;
+    const prev = defaultFirst ? '' : sel.value;
     sel.innerHTML = items.map((v) => `<option value="${v}">${v}</option>`).join('');
     if (prev && items.includes(prev)) sel.value = prev;
+    else if (sel.options.length > 0) sel.selectedIndex = 0;
   };
 
   fillSelect('uf-status', 'staff_status', ['在職', '離職']);
   fillSelect('uf-dept', 'staff_dept', ['藥學教育組', '門診藥局', '住院藥局', '急診藥局', '調劑組', '臨床藥學組']);
   fillSelect('uf-mgmt', 'mgmt_role', ['一般藥師', '組長', '總藥師', '主任']);
   fillSelect('uf-level', 'info_level', ['A', 'B', 'C']);
-  fillSelect('uf-student', 'student_role', ['非學員', 'PGY', '實習生']);
+  fillSelect('uf-student', 'student_role', ['不適用', 'PGY', '實習生']);
   fillSelect('uf-teacher', 'teacher_role', ['非教師', '臨床教師', '指導藥師']);
 }
 
@@ -67,19 +68,51 @@ function renderMetaMaintenanceArea() {
 
   const filteredOpts = (metaData.options || []).filter((o) => o.category === activeMetaTab);
   area.innerHTML = `
+    <div style="font-size:0.84rem; color:var(--muted); margin-bottom:6px;">💡 拖拉列可調整下拉式清單順序，放開後自動儲存順序</div>
     <table>
-      <thead><tr><th>代碼</th><th>顯示名稱</th><th>操作</th></tr></thead>
-      <tbody>
+      <thead><tr><th style="width:44px;">排序</th><th>代碼</th><th>顯示名稱</th><th>操作</th></tr></thead>
+      <tbody id="sortable-opt-tbody">
         ${filteredOpts.map((o) => `
-          <tr>
+          <tr draggable="true" data-code="${o.code}" style="cursor:grab;">
+            <td>☰</td>
             <td><strong>${o.code}</strong></td>
             <td>${o.name}</td>
             <td><button type="button" class="btn btn-sm btn-danger" data-del-opt="${o.category}||${o.code}">刪除</button></td>
           </tr>
-        `).join('') || '<tr><td colspan="3">此分類尚無項目</td></tr>'}
+        `).join('') || '<tr><td colspan="4">此分類尚無項目</td></tr>'}
       </tbody>
     </table>
   `;
+
+  const tbody = document.getElementById('sortable-opt-tbody');
+  let draggedRow = null;
+
+  tbody?.querySelectorAll('tr[draggable="true"]').forEach((row) => {
+    row.addEventListener('dragstart', () => {
+      draggedRow = row;
+      row.style.opacity = '0.5';
+    });
+    row.addEventListener('dragend', () => {
+      row.style.opacity = '1';
+      draggedRow = null;
+    });
+    row.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      if (!draggedRow || draggedRow === row) return;
+      const rect = row.getBoundingClientRect();
+      const after = (e.clientY - rect.top) > rect.height / 2;
+      tbody.insertBefore(draggedRow, after ? row.nextSibling : row);
+    });
+    row.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      const orderedCodes = Array.from(tbody.querySelectorAll('tr[data-code]')).map((tr) => tr.dataset.code);
+      const r = await apiFetch('/api/admin/options/reorder', {
+        method: 'POST',
+        body: JSON.stringify({ category: activeMetaTab, ordered_codes: orderedCodes })
+      });
+      if (r.ok) await loadAndSyncMeta(window.__onMetaReloaded);
+    });
+  });
 
   area.querySelectorAll('[data-del-opt]').forEach((btn) => {
     btn.addEventListener('click', async () => {
@@ -98,6 +131,7 @@ async function loadUsersList() {
   const ppSel = document.getElementById('pp-user');
   if (ppSel) {
     ppSel.innerHTML = allUsers.map((u) => `<option value="${u.user_id}">${u.user_id}｜${u.name}（${u.department || ''}）</option>`).join('');
+    if (ppSel.options.length > 0) ppSel.selectedIndex = 0;
   }
   renderUsersTable();
 }
@@ -107,6 +141,7 @@ function setCreateMode() {
   document.getElementById('user-edit-form').reset();
   const idEl = document.getElementById('uf-id');
   idEl.readOnly = false;
+  populateUserDropdowns(true);
   document.getElementById('uf-status').value = '在職';
   document.getElementById('uf-join').value = getTodayStr();
   document.getElementById('uf-leave').value = '';
@@ -131,7 +166,7 @@ function renderUsersTable() {
       <thead>
         <tr>
           <th>員工編號</th><th>姓名</th><th>狀態</th><th>單位</th><th>藥師職稱</th>
-          <th>資訊層級</th><th>學員 / 教師</th><th>管理權限</th><th>到職/離職</th>
+          <th>資訊層級</th><th>學員 / 教師</th><th>到職/離職</th>
           <th>Email</th><th>更新時間</th><th>操作</th>
         </tr>
       </thead>
@@ -144,8 +179,7 @@ function renderUsersTable() {
             <td>${u.department || '-'}</td>
             <td>${u.mgmt_role || '-'}</td>
             <td>${u.info_level || 'C'}</td>
-            <td>${u.student_role || '非學員'} / ${u.teacher_role || '非教師'}</td>
-            <td>${u.is_admin === '是' ? '是' : '否'}</td>
+            <td>${u.student_role || '不適用'} / ${u.teacher_role || '非教師'}</td>
             <td>${u.join_date || '-'} / ${u.leave_date || '-'}</td>
             <td>${u.email || `femh${String(u.user_id || '').toLowerCase()}@femh.org.tw`}</td>
             <td>${u.updated_at || '-'}</td>
@@ -154,7 +188,7 @@ function renderUsersTable() {
               <button type="button" class="btn btn-sm btn-secondary" data-reset-pwd="${u.user_id}">重設</button>
             </td>
           </tr>
-        `).join('') || '<tr><td colspan="12">查無符合條件的人員資料</td></tr>'}
+        `).join('') || '<tr><td colspan="11">查無符合條件的人員資料</td></tr>'}
       </tbody>
     </table>
   `;
@@ -169,13 +203,12 @@ function renderUsersTable() {
       idEl.readOnly = true;
       document.getElementById('uf-mode-badge').textContent = `模式：編輯人員（${u.user_id}）`;
       document.getElementById('uf-name').value = u.name || '';
-      document.getElementById('uf-status').value = u.status || '在職';
-      document.getElementById('uf-dept').value = u.department || '';
-      document.getElementById('uf-mgmt').value = u.mgmt_role || '一般藥師';
-      document.getElementById('uf-level').value = u.info_level || 'C';
-      document.getElementById('uf-student').value = u.student_role || '非學員';
-      document.getElementById('uf-teacher').value = u.teacher_role || '非教師';
-      document.getElementById('uf-admin').value = u.is_admin || '否';
+      if (u.status) document.getElementById('uf-status').value = u.status;
+      if (u.department) document.getElementById('uf-dept').value = u.department;
+      if (u.mgmt_role) document.getElementById('uf-mgmt').value = u.mgmt_role;
+      if (u.info_level) document.getElementById('uf-level').value = u.info_level;
+      if (u.student_role) document.getElementById('uf-student').value = u.student_role;
+      if (u.teacher_role) document.getElementById('uf-teacher').value = u.teacher_role;
       document.getElementById('uf-join').value = u.join_date || '';
       document.getElementById('uf-leave').value = u.leave_date || '';
       syncEmailFromUserId();
@@ -228,16 +261,27 @@ export async function initUsersAndMetaAdmin(onMetaLoaded) {
   document.getElementById('option-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const msgEl = document.getElementById('opt-msg');
+    const codeVal = document.getElementById('opt-code').value.trim();
+    const dupExists = (metaData.options || []).some(
+      (o) => o.category === activeMetaTab && String(o.code || '').toUpperCase() === codeVal.toUpperCase()
+    );
+    if (dupExists) {
+      msgEl.className = 'msg err';
+      msgEl.textContent = `代碼「${codeVal}」在此清單已存在，代碼不可重複`;
+      return;
+    }
+
     const res = await apiFetch('/api/admin/options', {
       method: 'POST',
       body: JSON.stringify({
         category: activeMetaTab,
-        code: document.getElementById('opt-code').value.trim(),
-        name: document.getElementById('opt-name').value.trim()
+        code: codeVal,
+        name: document.getElementById('opt-name').value.trim(),
+        is_new: true
       })
     });
     msgEl.className = res.ok ? 'msg ok' : 'msg err';
-    msgEl.textContent = res.ok ? '選項已儲存' : (res.data.error || '儲存失敗');
+    msgEl.textContent = res.ok ? '選項已新增' : (res.data.error || '儲存失敗');
     if (res.ok) {
       document.getElementById('opt-code').value = '';
       document.getElementById('opt-name').value = '';
@@ -303,7 +347,7 @@ export async function initUsersAndMetaAdmin(onMetaLoaded) {
         info_level: document.getElementById('uf-level').value,
         student_role: document.getElementById('uf-student').value,
         teacher_role: document.getElementById('uf-teacher').value,
-        is_admin: document.getElementById('uf-admin').value,
+        is_admin: '否',
         email: boundEmail,
         join_date: document.getElementById('uf-join').value,
         leave_date: document.getElementById('uf-leave').value
@@ -345,6 +389,9 @@ export async function initUsersAndMetaAdmin(onMetaLoaded) {
     document.getElementById('single-cert-course').innerHTML = attended_courses.length
       ? attended_courses.map((c) => `<option value="${c.course_id}">${c.course_date}｜${c.course_name}（${c.duration_minutes}分）</option>`).join('')
       : `<option value="">此期間尚無已上課程</option>`;
+    if (document.getElementById('single-cert-course').options.length > 0) {
+      document.getElementById('single-cert-course').selectedIndex = 0;
+    }
 
     document.getElementById('passport-output').innerHTML = renderLearningPassportHtml({ user, stats });
   });
@@ -385,6 +432,6 @@ export async function initUsersAndMetaAdmin(onMetaLoaded) {
 
   document.getElementById('btn-print-doc').addEventListener('click', () => window.print());
 
-  setCreateMode();
   await Promise.all([loadAndSyncMeta(onMetaLoaded), loadUsersList(), loadCertTemplate()]);
+  setCreateMode();
 }
