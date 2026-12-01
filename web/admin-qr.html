@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>教育組管理後台｜藥學部課程系統</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    :root {
+      --primary: #0f6cbd;
+      --primary-dark: #0a4f8c;
+      --bg: #f4f7fb;
+      --card: #ffffff;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+      --danger: #dc2626;
+      --success: #16a34a;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", sans-serif; background: var(--bg); color: var(--text); }
+    #navbar {
+      background: var(--primary); color: #fff; padding: 12px 20px;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .nav-brand { font-weight: 700; font-size: 1.05rem; }
+    .nav-links { display: flex; gap: 12px; flex-wrap: wrap; }
+    .nav-links a { color: rgba(255,255,255,0.85); text-decoration: none; padding: 4px 10px; border-radius: 6px; font-size: 0.95rem; }
+    .nav-links a.active, .nav-links a:hover { background: rgba(255,255,255,0.2); color: #fff; font-weight: 600; }
+    .nav-user { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; }
+    .btn-outline-sm { background: transparent; border: 1px solid #fff; color: #fff; padding: 4px 10px; border-radius: 6px; cursor: pointer; }
+    .container { max-width: 1000px; margin: 20px auto; padding: 0 16px; }
+    .card { background: var(--card); border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 20px; }
+    h2 { margin-top: 0; font-size: 1.2rem; border-bottom: 2px solid var(--bg); padding-bottom: 10px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    .form-group { margin-bottom: 12px; }
+    label { display: block; font-size: 0.88rem; font-weight: 600; margin-bottom: 5px; }
+    input, select, textarea { width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.95rem; }
+    .checkbox-row { display: flex; gap: 20px; align-items: center; margin: 10px 0 16px; flex-wrap: wrap; }
+    .checkbox-row label { display: flex; align-items: center; gap: 6px; margin: 0; cursor: pointer; font-weight: 500; }
+    .checkbox-row input { width: auto; }
+    .btn { background: var(--primary); color: #fff; border: none; padding: 10px 16px; border-radius: 8px; font-size: 0.95rem; font-weight: 600; cursor: pointer; }
+    .btn:hover { background: var(--primary-dark); }
+    .btn-success { background: var(--success); }
+    .btn-danger { background: var(--danger); }
+    .btn-sm { padding: 6px 12px; font-size: 0.85rem; }
+    .qr-box {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 20px; border: 2px dashed var(--border); border-radius: 12px; margin-top: 16px; background: #fafafa;
+    }
+    #qr-canvas { margin: 12px 0; padding: 12px; background: #fff; border-radius: 8px; box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
+    .review-item {
+      border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 10px;
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
+    }
+    .msg { margin-top: 10px; font-size: 0.92rem; font-weight: 600; }
+    .msg.ok { color: var(--success); }
+    .msg.err { color: var(--danger); }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <header id="navbar"></header>
+
+  <main class="container">
+    <div id="no-auth" class="card hidden">
+      <h2 style="color:var(--danger);">權限不足</h2>
+      <p>此頁面僅限「藥學教育組」或「系統管理員」使用，請先返回首頁登入。</p>
+      <a href="index.html" class="btn" style="text-decoration:none; display:inline-block;">返回首頁</a>
+    </div>
+
+    <div id="admin-content" class="hidden">
+      <!-- 1. 現場隨機 QR Code 產生器 -->
+      <section class="card">
+        <h2>1. 產生 / 刷新現場隨機 QR Code（免覆核）</h2>
+        <div class="grid-2">
+          <div class="form-group">
+            <label for="qr-course-select">選擇課程</label>
+            <select id="qr-course-select"></select>
+          </div>
+          <div class="form-group">
+            <label for="qr-ttl">有效時間（分鐘）</label>
+            <input id="qr-ttl" type="number" value="20" min="1" max="180" />
+          </div>
+        </div>
+        <button id="btn-gen-qr" class="btn">產生 / 立即刷新隨機 QR Code</button>
+
+        <div id="qr-result" class="qr-box hidden">
+          <div style="font-weight:700; font-size:1.05rem;" id="qr-course-title"></div>
+          <div id="qr-canvas"></div>
+          <div style="font-size:0.9rem; color:var(--muted);">驗證碼：<code id="qr-token-text"></code></div>
+          <div style="font-size:1rem; font-weight:700; color:var(--danger); margin-top:6px;" id="qr-countdown"></div>
+        </div>
+      </section>
+
+      <!-- 2. 遠距簽到待覆核清單 -->
+      <section class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+          <h2 style="margin:0; border:none; padding:0;">2. 遠距定位簽到覆核清單</h2>
+          <button id="btn-refresh-reviews" class="btn btn-sm">重新整理</button>
+        </div>
+        <div id="review-list">載入中...</div>
+      </section>
+
+      <!-- 3. 建立新課程 -->
+      <section class="card">
+        <h2>3. 建立新課程</h2>
+        <form id="create-course-form">
+          <div class="grid-2">
+            <div class="form-group">
+              <label for="c-name">課程名稱 *</label>
+              <input id="c-name" type="text" required placeholder="例如：臨床藥學案例討論" />
+            </div>
+            <div class="form-group">
+              <label for="c-instructor">授課講師</label>
+              <input id="c-instructor" type="text" placeholder="講師姓名" />
+            </div>
+            <div class="form-group">
+              <label for="c-date">上課日期 *</label>
+              <input id="c-date" type="date" required />
+            </div>
+            <div class="form-group">
+              <label for="c-location">上課地點</label>
+              <select id="c-location"></select>
+            </div>
+            <div class="form-group">
+              <label for="c-start">起始時間 *</label>
+              <input id="c-start" type="time" value="08:00" required />
+            </div>
+            <div class="form-group">
+              <label for="c-end">結束時間 *</label>
+              <input id="c-end" type="time" value="09:00" required />
+            </div>
+            <div class="form-group">
+              <label for="c-duration">自動計算時數（分鐘）</label>
+              <input id="c-duration" type="number" value="60" readonly style="background:#f9fafb;" />
+            </div>
+            <div class="form-group">
+              <label for="c-expected">應到 / 預計人數</label>
+              <input id="c-expected" type="number" value="30" min="0" />
+            </div>
+            <div class="form-group">
+              <label for="c-train">訓練類別</label>
+              <select id="c-train"></select>
+            </div>
+            <div class="form-group">
+              <label for="c-credit">課程積點代碼</label>
+              <select id="c-credit"></select>
+            </div>
+          </div>
+
+          <div class="checkbox-row">
+            <label><input id="c-remote" type="checkbox" /> 開放遠距簽到（限亞東醫院範圍內，需教育組覆核）</label>
+            <label><input id="c-checkout" type="checkbox" /> 需要簽退</label>
+          </div>
+
+          <div class="form-group">
+            <label for="c-note">備註 / 課程連結</label>
+            <input id="c-note" type="text" placeholder="選填" />
+          </div>
+
+          <button type="submit" class="btn">建立課程</button>
+          <div id="create-course-msg" class="msg"></div>
+        </form>
+      </section>
+
+      <!-- 4. Teams 推播測試 -->
+      <section class="card">
+        <h2>4. Teams 每日 09:00 課程推播測試</h2>
+        <p style="font-size:0.9rem; color:var(--muted); margin-top:0;">
+          系統每天上午 09:00 會自動抓「明天」的課程推播至 Teams。您可按下方按鈕立即測試推播結果：
+        </p>
+        <button id="btn-test-teams" class="btn btn-sm">立即測試推播明日課程至 Teams</button>
+        <div id="teams-msg" class="msg"></div>
+      </section>
+    </div>
+  </main>
+
+  <script type="module">
+    import { apiFetch, getUser, renderNavbar } from './js/api.js';
+
+    let countdownTimer = null;
+
+    async function init() {
+      const user = getUser();
+      renderNavbar('admin');
+
+      if (!user || !user.is_edu_admin) {
+        document.getElementById('no-auth').classList.remove('hidden');
+        return;
+      }
+
+      document.getElementById('admin-content').classList.remove('hidden');
+      document.getElementById('c-date').value = new Date().toISOString().slice(0, 10);
+
+      await Promise.all([loadMeta(), loadCourseSelect(), loadPendingReviews()]);
+    }
+
+    // 載入地點、訓練代碼、積點代碼
+    async function loadMeta() {
+      const res = await apiFetch('/api/meta');
+      if (!res.ok) return;
+
+      const locSel = document.getElementById('c-location');
+      locSel.innerHTML = (res.data.locations || [])
+        .map((l) => `<option value="${l.location_code}">${l.location_name}</option>`).join('');
+
+      const options = res.data.options || [];
+      document.getElementById('c-train').innerHTML = options
+        .filter((o) => o.category === 'train_code')
+        .map((o) => `<option value="${o.code}">${o.code} ${o.name}</option>`).join('');
+
+      document.getElementById('c-credit').innerHTML = `<option value="">無積點分類</option>` + options
+        .filter((o) => o.category === 'credit_code')
+        .map((o) => `<option value="${o.code}">${o.code} ${o.name}</option>`).join('');
+    }
+
+    // 載入課程下拉選單
+    async function loadCourseSelect() {
+      const res = await apiFetch('/api/courses');
+      if (!res.ok) return;
+      const sel = document.getElementById('qr-course-select');
+      const courses = res.data.courses || [];
+      if (courses.length === 0) {
+        sel.innerHTML = `<option value="">目前尚無課程，請先於下方建立課程</option>`;
+        return;
+      }
+      sel.innerHTML = courses
+        .map((c) => `<option value="${c.course_id}">${c.course_date} ${c.start_time}｜${c.course_name}</option>`)
+        .join('');
+    }
+
+    // 自動計算時數
+    function updateDuration() {
+      const s = document.getElementById('c-start').value;
+      const e = document.getElementById('c-end').value;
+      if (!s || !e) return;
+      const [sh, sm] = s.split(':').map(Number);
+      const [eh, em] = e.split(':').map(Number);
+      const diff = (eh * 60 + em) - (sh * 60 + sm);
+      document.getElementById('c-duration').value = diff > 0 ? diff : 0;
+    }
+    document.getElementById('c-start').addEventListener('change', updateDuration);
+    document.getElementById('c-end').addEventListener('change', updateDuration);
+
+    // 建立課程
+    document.getElementById('create-course-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msgEl
