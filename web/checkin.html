@@ -14,13 +14,11 @@
     input, select { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.95rem; }
     .mode-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px; }
     @media (max-width: 600px) { .mode-tabs { grid-template-columns: 1fr; } }
-    .mode-tab {
-      padding: 12px; border: 2px solid var(--border); border-radius: 10px; background: #fff;
-      font-weight: 700; cursor: pointer; text-align: center; font-size: 0.92rem;
-    }
+    .mode-tab { padding: 12px; border: 2px solid var(--border); border-radius: 10px; background: #fff; font-weight: 700; cursor: pointer; text-align: center; font-size: 0.92rem; }
     .mode-tab.active { border-color: var(--primary); background: #eff6ff; color: var(--primary-dark); }
     .btn { background: var(--primary); color: #fff; border: none; padding: 11px 18px; border-radius: 8px; font-size: 0.95rem; font-weight: 600; cursor: pointer; width: 100%; text-decoration: none; display: inline-block; text-align: center; }
-    .btn:hover { background: var(--primary-dark); }
+    .btn:hover:not(:disabled) { background: var(--primary-dark); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
     .btn-sm { width: auto; padding: 7px 12px; font-size: 0.86rem; }
     .info-box { background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; padding: 12px; font-size: 0.9rem; margin-bottom: 14px; line-height: 1.6; }
     #qr-reader { width: 100%; margin: 10px 0; }
@@ -41,20 +39,16 @@
     <div id="checkin-panel" class="card hidden">
       <h2>課程簽到</h2>
 
-      <div class="form-group">
-        <label for="course-select">選擇課程</label>
-        <select id="course-select"></select>
-      </div>
-
-      <div id="course-detail" class="info-box hidden"></div>
-
       <div class="mode-tabs">
-        <button type="button" id="tab-onsite" class="mode-tab active">現場簽到（隨機 QR Code / 免覆核）</button>
-        <button type="button" id="tab-remote" class="mode-tab">遠距簽到（亞東定位 / 待覆核）</button>
+        <button type="button" id="tab-onsite" class="mode-tab active">現場簽到（掃碼免選課 / 免覆核）</button>
+        <button type="button" id="tab-remote" class="mode-tab">遠距簽到（開放時段內 + 亞東定位）</button>
       </div>
 
-      <!-- 現場簽到 -->
+      <!-- 現場簽到：不需要先選課程 -->
       <div id="panel-onsite">
+        <div class="info-box">
+          現場簽到可直接掃描教育組提供的 QR Code 或輸入驗證碼，系統會自動辨識對應課程並完成簽到，無需預先選擇課程。
+        </div>
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
           <label for="qr-token-input" style="margin:0;">現場隨機驗證碼</label>
           <button type="button" id="btn-scan-camera" class="btn btn-sm">開啟鏡頭掃碼</button>
@@ -66,8 +60,13 @@
         <button type="button" id="btn-submit-onsite" class="btn">送出現場簽到（免覆核）</button>
       </div>
 
-      <!-- 遠距簽到 -->
+      <!-- 遠距簽到：僅列出開放遠距且在簽到時間內的課程 -->
       <div id="panel-remote" class="hidden">
+        <div class="form-group">
+          <label for="remote-course-select">選擇課程（僅顯示目前開放遠距且在簽到時段內的課程）</label>
+          <select id="remote-course-select"></select>
+        </div>
+        <div id="remote-course-detail" class="info-box hidden"></div>
         <div class="info-box">
           <div>定位狀態：<strong id="geo-status">尚未取得定位</strong></div>
           <div id="geo-distance" style="margin-top:4px; color:var(--muted);">需位於亞東醫院範圍內，送出後由教育組覆核。</div>
@@ -85,7 +84,7 @@
   <script type="module">
     import { apiFetch, getUser, renderLayout } from './js/api.js';
 
-    let courses = [];
+    let remoteEligibleCourses = [];
     let geofence = null;
     let currentCoords = null;
     let html5QrScanner = null;
@@ -108,6 +107,17 @@
       el.classList.remove('hidden');
     }
 
+    async function submitOnsiteToken(tokenVal) {
+      const qr_token = String(tokenVal || '').trim();
+      if (!qr_token) return showMsg('err', '請掃描或輸入現場隨機驗證碼');
+      const res = await apiFetch('/api/checkin', {
+        method: 'POST',
+        body: JSON.stringify({ checkin_type: 'onsite', qr_token })
+      });
+      if (!res.ok) return showMsg('err', res.data.error || '簽到失敗');
+      showMsg('ok', res.data.message || '現場簽到成功（免覆核）');
+    }
+
     async function init() {
       const user = getUser();
       renderLayout('checkin');
@@ -120,10 +130,10 @@
       document.getElementById('checkin-panel').classList.remove('hidden');
 
       const params = new URLSearchParams(location.search);
-      const presetCourseId = params.get('course_id') || '';
       const presetToken = params.get('qr_token') || '';
       if (presetToken) {
         document.getElementById('qr-token-input').value = presetToken;
+        await submitOnsiteToken(presetToken);
       }
 
       const [metaRes, courseRes] = await Promise.all([
@@ -133,38 +143,41 @@
 
       if (metaRes.ok) geofence = metaRes.data.geofence;
 
-      const sel = document.getElementById('course-select');
+      const sel = document.getElementById('remote-course-select');
+      const submitRemoteBtn = document.getElementById('btn-submit-remote');
+
       if (courseRes.ok) {
-        courses = courseRes.data.courses || [];
-        sel.innerHTML = courses.length
-          ? courses.map((c) => `<option value="${c.course_id}">${c.course_date} ${c.start_time}｜${c.course_name}</option>`).join('')
-          : `<option value="">目前尚無課程</option>`;
-        if (presetCourseId && courses.some((c) => c.course_id === presetCourseId)) {
-          sel.value = presetCourseId;
+        remoteEligibleCourses = (courseRes.data.courses || []).filter((c) => Boolean(c.remote_window_open));
+        if (remoteEligibleCourses.length > 0) {
+          sel.innerHTML = remoteEligibleCourses
+            .map((c) => `<option value="${c.course_id}">${c.course_date} ${c.start_time}-${c.end_time}｜${c.course_name}</option>`)
+            .join('');
+          submitRemoteBtn.disabled = false;
+        } else {
+          sel.innerHTML = `<option value="">目前無開放遠距且在簽到時段內的課程</option>`;
+          submitRemoteBtn.disabled = true;
         }
-        renderCourseDetail();
-      } else {
-        sel.innerHTML = `<option value="">課程載入失敗</option>`;
+        renderRemoteDetail();
       }
     }
 
-    function renderCourseDetail() {
-      const cid = document.getElementById('course-select').value;
-      const c = courses.find((item) => item.course_id === cid);
-      const box = document.getElementById('course-detail');
+    function renderRemoteDetail() {
+      const cid = document.getElementById('remote-course-select').value;
+      const c = remoteEligibleCourses.find((item) => item.course_id === cid);
+      const box = document.getElementById('remote-course-detail');
       if (!c) {
         box.classList.add('hidden');
         return;
       }
       box.classList.remove('hidden');
       box.innerHTML = `
-        <div><strong>課程時間：</strong>${c.course_date} ${c.start_time} - ${c.end_time}（${c.duration_minutes} 分鐘）</div>
-        <div><strong>上課地點：</strong>${c.location_name || c.location_code || '未定'} ｜ <strong>講師：</strong>${c.instructor || '未定'}</div>
-        <div><strong>遠距簽到：</strong>${c.allow_remote ? '✅ 開放（亞東範圍內，需教育組覆核）' : '❌ 未開放（僅限現場掃碼）'}</div>
+        <div><strong>課程：</strong>${c.course_name}</div>
+        <div><strong>簽到時段：</strong>${c.course_date} ${c.checkin_start || c.start_time} - ${c.checkin_end || c.end_time}</div>
+        <div><strong>地點：</strong>${c.location_name || c.location_code || '未定'} ｜ <strong>講師：</strong>${c.instructor || '未定'}</div>
       `;
     }
 
-    document.getElementById('course-select').addEventListener('change', renderCourseDetail);
+    document.getElementById('remote-course-select').addEventListener('change', renderRemoteDetail);
 
     document.getElementById('tab-onsite').addEventListener('click', () => {
       document.getElementById('tab-onsite').classList.add('active');
@@ -178,7 +191,9 @@
       document.getElementById('tab-onsite').classList.remove('active');
       document.getElementById('panel-remote').classList.remove('hidden');
       document.getElementById('panel-onsite').classList.add('hidden');
-      fetchGeoLocation();
+      if (!document.getElementById('btn-submit-remote').disabled) {
+        fetchGeoLocation();
+      }
     });
 
     document.getElementById('btn-scan-camera').addEventListener('click', async () => {
@@ -191,23 +206,17 @@
         await html5QrScanner.start(
           { facingMode: 'environment' },
           { fps: 10, qrbox: { width: 220, height: 220 } },
-          (decodedText) => {
+          async (decodedText) => {
+            let tok = decodedText;
             try {
               const parsedUrl = new URL(decodedText);
-              const cid = parsedUrl.searchParams.get('course_id');
-              const tok = parsedUrl.searchParams.get('qr_token');
-              if (cid) {
-                document.getElementById('course-select').value = cid;
-                renderCourseDetail();
-              }
-              if (tok) document.getElementById('qr-token-input').value = tok;
-            } catch {
-              document.getElementById('qr-token-input').value = decodedText;
-            }
+              tok = parsedUrl.searchParams.get('qr_token') || decodedText;
+            } catch {}
+            document.getElementById('qr-token-input').value = tok;
             html5QrScanner.stop().catch(() => {});
             html5QrScanner = null;
             readerEl.classList.add('hidden');
-            showMsg('ok', '已帶入隨機驗證碼，請按「送出現場簽到」');
+            await submitOnsiteToken(tok);
           },
           () => {}
         );
@@ -244,23 +253,13 @@
 
     document.getElementById('btn-get-geo').addEventListener('click', fetchGeoLocation);
 
-    document.getElementById('btn-submit-onsite').addEventListener('click', async () => {
-      const course_id = document.getElementById('course-select').value;
-      const qr_token = document.getElementById('qr-token-input').value.trim();
-      if (!course_id) return showMsg('err', '請先選擇課程');
-      if (!qr_token) return showMsg('err', '請掃描或輸入現場隨機驗證碼');
-
-      const res = await apiFetch('/api/checkin', {
-        method: 'POST',
-        body: JSON.stringify({ course_id, checkin_type: 'onsite', qr_token })
-      });
-      if (!res.ok) return showMsg('err', res.data.error || '簽到失敗');
-      showMsg('ok', res.data.message || '現場簽到成功（免覆核）');
+    document.getElementById('btn-submit-onsite').addEventListener('click', () => {
+      submitOnsiteToken(document.getElementById('qr-token-input').value);
     });
 
     document.getElementById('btn-submit-remote').addEventListener('click', async () => {
-      const course_id = document.getElementById('course-select').value;
-      if (!course_id) return showMsg('err', '請先選擇課程');
+      const course_id = document.getElementById('remote-course-select').value;
+      if (!course_id) return showMsg('err', '目前無可遠距簽到的課程');
       if (!currentCoords) return showMsg('err', '請先取得 GPS 定位座標');
 
       const res = await apiFetch('/api/checkin', {
