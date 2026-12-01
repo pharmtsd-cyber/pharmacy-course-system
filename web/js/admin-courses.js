@@ -19,6 +19,13 @@ async function uploadImageFile(file) {
   return res.data.key;
 }
 
+export async function syncExpectedHeadcount() {
+  const res = await apiFetch('/api/admin/active-headcount');
+  if (!res.ok) return;
+  const expEl = document.getElementById('c-expected');
+  if (expEl) expEl.value = Number(res.data.active_headcount) || 0;
+}
+
 export function populateCourseMetaSelects(metaData) {
   const locHtml = (metaData.locations || [])
     .map((l) => `<option value="${l.location_code}">${l.location_name}</option>`).join('');
@@ -32,23 +39,37 @@ export function populateCourseMetaSelects(metaData) {
 
   const catHtml = cats.map((o) => `<option value="${o.code}">${o.name}</option>`).join('');
   const trainHtml = trains.map((o) => `<option value="${o.code}">${o.code} ${o.name}</option>`).join('');
-  const creditHtml = `<option value="">無積點分類</option>` + credits.map((o) => `<option value="${o.code}">${o.code} ${o.name}</option>`).join('');
+  const creditHtml = credits.map((o) => `<option value="${o.code}">${o.code} ${o.name}</option>`).join('');
 
-  document.getElementById('c-category').innerHTML = catHtml;
-  document.getElementById('e-category').innerHTML = catHtml;
-  document.getElementById('c-train').innerHTML = trainHtml;
-  document.getElementById('e-train').innerHTML = trainHtml;
-  document.getElementById('c-credit').innerHTML = creditHtml;
-  document.getElementById('e-credit').innerHTML = creditHtml;
+  ['c-location', 'c-category', 'c-train', 'c-credit'].forEach((id, idx) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.innerHTML = [locHtml, catHtml, trainHtml, creditHtml][idx];
+    if (el.options.length > 0) el.selectedIndex = 0;
+  });
+
+  ['e-location', 'e-category', 'e-train', 'e-credit'].forEach((id, idx) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const prev = el.value;
+    el.innerHTML = [locHtml, catHtml, trainHtml, creditHtml][idx];
+    if (prev && Array.from(el.options).some((o) => o.value === prev)) {
+      el.value = prev;
+    } else if (el.options.length > 0) {
+      el.selectedIndex = 0;
+    }
+  });
 }
 
 async function loadTemplates() {
   const res = await apiFetch('/api/admin/templates');
   if (!res.ok) return;
   templates = res.data.templates || [];
-  document.getElementById('template-select').innerHTML =
-    `<option value="">-- 不套用範本 --</option>` +
+  const sel = document.getElementById('template-select');
+  sel.innerHTML =
+    `<option value="">-- 不套用範本（預設） --</option>` +
     templates.map((t) => `<option value="${t.template_id}">${t.template_name}</option>`).join('');
+  sel.selectedIndex = 0;
 }
 
 async function loadCourses(month = '') {
@@ -108,14 +129,14 @@ async function selectCourse(courseId) {
   document.getElementById('e-name').value = c.course_name || '';
   document.getElementById('e-instructor').value = c.instructor || '';
   document.getElementById('e-date').value = c.course_date || '';
-  document.getElementById('e-location').value = c.location_code || '';
+  if (c.location_code) document.getElementById('e-location').value = c.location_code;
   document.getElementById('e-start').value = c.start_time || '08:00';
   document.getElementById('e-end').value = c.end_time || '09:00';
   document.getElementById('e-duration').value = c.duration_minutes || 60;
-  document.getElementById('e-expected').value = c.expected_count || 0;
-  document.getElementById('e-category').value = c.course_category || '';
-  document.getElementById('e-train').value = c.train_code || '';
-  document.getElementById('e-credit').value = c.credit_code || '';
+  document.getElementById('e-expected').value = c.expected_count ?? 0;
+  if (c.course_category) document.getElementById('e-category').value = c.course_category;
+  if (c.train_code) document.getElementById('e-train').value = c.train_code;
+  if (c.credit_code) document.getElementById('e-credit').value = c.credit_code;
   document.getElementById('e-attachment').value = c.attachment_url || '';
   document.getElementById('e-survey').value = c.survey_url || '';
   document.getElementById('e-thumb').value = '';
@@ -180,7 +201,6 @@ export async function initCourseAdmin() {
   document.getElementById('filter-month').value = monthStr;
   document.getElementById('c-date').value = new Date().toISOString().slice(0, 10);
 
-  // 範本套用與另存
   document.getElementById('template-select').addEventListener('change', (e) => {
     const tpl = templates.find((t) => t.template_id === e.target.value);
     if (!tpl) return;
@@ -189,7 +209,6 @@ export async function initCourseAdmin() {
     if (tpl.start_time_default) document.getElementById('c-start').value = tpl.start_time_default;
     if (tpl.end_time_default) document.getElementById('c-end').value = tpl.end_time_default;
     document.getElementById('c-duration').value = tpl.duration_minutes_default || 60;
-    document.getElementById('c-expected').value = tpl.expected_count || 30;
     if (tpl.location_code) document.getElementById('c-location').value = tpl.location_code;
     if (tpl.course_category) document.getElementById('c-category').value = tpl.course_category;
     if (tpl.train_code) document.getElementById('c-train').value = tpl.train_code;
@@ -234,7 +253,6 @@ export async function initCourseAdmin() {
     }
   });
 
-  // 編輯與刪除課程
   document.getElementById('edit-course-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const id = document.getElementById('e-id').value;
@@ -298,7 +316,6 @@ export async function initCourseAdmin() {
     }
   });
 
-  // 現場隨機 QR Code
   document.getElementById('btn-gen-qr').addEventListener('click', async () => {
     if (!selectedCourseId) return;
     const ttl = Number(document.getElementById('qr-ttl').value) || 20;
@@ -329,7 +346,6 @@ export async function initCourseAdmin() {
     qrTimer = setInterval(tick, 1000);
   });
 
-  // Teams 手動推播
   document.getElementById('btn-manual-teams').addEventListener('click', async () => {
     const msgEl = document.getElementById('teams-action-msg');
     msgEl.className = 'msg';
@@ -340,7 +356,6 @@ export async function initCourseAdmin() {
     if (res.ok) await loadTeamsStatus();
   });
 
-  // 新增課程
   const calcCreateDur = () => {
     const s = document.getElementById('c-start').value;
     const e = document.getElementById('c-end').value;
@@ -398,7 +413,7 @@ export async function initCourseAdmin() {
       document.getElementById('c-survey').value = '';
       document.getElementById('c-thumb').value = '';
       document.getElementById('c-desc').value = '';
-      await loadCourses(document.getElementById('filter-month').value);
+      await Promise.all([loadCourses(document.getElementById('filter-month').value), syncExpectedHeadcount()]);
     } catch (err) {
       msgEl.className = 'msg err';
       msgEl.textContent = err.message || '建立失敗';
@@ -412,13 +427,5 @@ export async function initCourseAdmin() {
   });
   document.getElementById('filter-keyword').addEventListener('input', renderLeftCourseList);
 
-  await Promise.all([loadTemplates(), loadCourses(monthStr), loadTeamsStatus()]);
-}
-
-async function syncActiveHeadcountToCreateForm() {
-  const res = await apiFetch('/api/admin/active-headcount');
-  if (!res.ok) return;
-  const hc = Number(res.data.active_headcount) || 0;
-  const expInput = document.getElementById('c-expected');
-  if (expInput) expInput.value = hc;
+  await Promise.all([loadTemplates(), loadCourses(monthStr), loadTeamsStatus(), syncExpectedHeadcount()]);
 }
