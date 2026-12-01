@@ -22,7 +22,7 @@
     .btn-success { background: var(--success); }
     .btn-danger { background: var(--danger); }
     .btn-secondary { background: #64748b; }
-    .course-pick-list { max-height: 540px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+    .course-pick-list { max-height: 560px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
     .course-pick-item {
       border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; cursor: pointer; background: #fff; text-align: left;
     }
@@ -34,6 +34,7 @@
     .sub-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
     .sub-tab { padding: 7px 14px; border-radius: 8px; border: 1px solid var(--border); background: #fff; cursor: pointer; font-weight: 600; font-size: 0.9rem; }
     .sub-tab.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .thumb-preview { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); margin-top: 6px; }
     table { width: 100%; border-collapse: collapse; margin-top: 8px; }
     th, td { border-bottom: 1px solid var(--border); padding: 8px 10px; text-align: left; font-size: 0.88rem; }
     th { background: #f8fafc; color: var(--muted); }
@@ -70,7 +71,7 @@
             </div>
             <div class="form-group">
               <label for="filter-keyword">模糊搜尋</label>
-              <input id="filter-keyword" type="text" placeholder="課名、講師、代碼..." />
+              <input id="filter-keyword" type="text" placeholder="課名、講師、積點..." />
             </div>
           </div>
           <button type="button" id="btn-show-all-months" class="btn btn-sm btn-secondary">顯示全部月份課程</button>
@@ -137,6 +138,19 @@
                     <label for="e-credit">課程積點代碼</label>
                     <select id="e-credit"></select>
                   </div>
+                  <div class="form-group">
+                    <label for="e-attachment">附件連結（講師資料 / 講義）</label>
+                    <input id="e-attachment" type="url" placeholder="https://..." />
+                  </div>
+                  <div class="form-group">
+                    <label for="e-survey">滿意度問卷連結</label>
+                    <input id="e-survey" type="url" placeholder="https://..." />
+                  </div>
+                  <div class="form-group">
+                    <label for="e-thumb">更新課程圖檔大頭貼（R2）</label>
+                    <input id="e-thumb" type="file" accept="image/*" />
+                    <img id="e-thumb-preview" class="thumb-preview hidden" alt="目前課程圖檔" />
+                  </div>
                 </div>
                 <div style="display:flex; gap:18px; flex-wrap:wrap; margin:8px 0 12px;">
                   <label style="display:flex; align-items:center; gap:6px; margin:0; font-weight:500;">
@@ -145,6 +159,10 @@
                   <label style="display:flex; align-items:center; gap:6px; margin:0; font-weight:500;">
                     <input id="e-checkout" type="checkbox" style="width:auto;" /> 需要簽退
                   </label>
+                </div>
+                <div class="form-group">
+                  <label for="e-desc">課程介紹詞（顯示於課程清單）</label>
+                  <textarea id="e-desc" rows="2"></textarea>
                 </div>
                 <div class="form-group">
                   <label for="e-note">備註</label>
@@ -255,7 +273,20 @@
               <label for="c-credit">課程積點代碼</label>
               <select id="c-credit"></select>
             </div>
+            <div class="form-group">
+              <label for="c-attachment">附件連結（講師提供的資料或講義）</label>
+              <input id="c-attachment" type="url" placeholder="https://..." />
+            </div>
+            <div class="form-group">
+              <label for="c-survey">滿意度問卷連結</label>
+              <input id="c-survey" type="url" placeholder="https://..." />
+            </div>
+            <div class="form-group">
+              <label for="c-thumb">課程圖檔大頭貼（上傳至 R2）</label>
+              <input id="c-thumb" type="file" accept="image/*" />
+            </div>
           </div>
+
           <div style="display:flex; gap:18px; flex-wrap:wrap; margin:8px 0 14px;">
             <label style="display:flex; align-items:center; gap:6px; margin:0; font-weight:500;">
               <input id="c-remote" type="checkbox" style="width:auto;" /> 開放遠距簽到（限亞東範圍內，需覆核）
@@ -264,10 +295,16 @@
               <input id="c-checkout" type="checkbox" style="width:auto;" /> 需要簽退
             </label>
           </div>
+
+          <div class="form-group">
+            <label for="c-desc">課程介紹詞（顯示於課程清單）</label>
+            <textarea id="c-desc" rows="3" placeholder="請輸入課程重點或介紹詞..."></textarea>
+          </div>
           <div class="form-group">
             <label for="c-note">備註</label>
             <input id="c-note" type="text" />
           </div>
+
           <button type="submit" class="btn">建立課程</button>
           <div id="create-course-msg" class="msg"></div>
         </form>
@@ -322,10 +359,11 @@
   </div>
 
   <script type="module">
-    import { apiFetch, getUser, renderLayout } from './js/api.js';
+    import { apiFetch, getUser, renderLayout, fileUrl } from './js/api.js';
 
     let allCourses = [];
     let selectedCourseId = null;
+    let selectedCourseThumbKey = '';
     let metaData = { options: [], locations: [] };
     let templates = [];
     let qrTimer = null;
@@ -333,6 +371,19 @@
     function getCurrentMonthStr() {
       const now = new Date();
       return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    }
+
+    async function uploadImageFile(file) {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await apiFetch('/api/admin/upload-image', {
+        method: 'POST',
+        body: fd
+      });
+      if (!res.ok) {
+        throw new Error(res.data.error || '圖片上傳失敗');
+      }
+      return res.data.key;
     }
 
     async function init() {
@@ -351,7 +402,6 @@
       await Promise.all([loadMeta(), loadTemplates(), loadCourses(getCurrentMonthStr()), loadTeamsStatus()]);
     }
 
-    // 主分頁切換
     document.querySelectorAll('.sub-tab').forEach((tab) => {
       tab.addEventListener('click', () => {
         document.querySelectorAll('.sub-tab').forEach((t) => t.classList.remove('active'));
@@ -443,6 +493,9 @@
       if (tpl.credit_code) document.getElementById('c-credit').value = tpl.credit_code;
       document.getElementById('c-remote').checked = Boolean(tpl.allow_remote);
       document.getElementById('c-checkout').checked = Boolean(tpl.need_checkout);
+      if (tpl.attachment_url) document.getElementById('c-attachment').value = tpl.attachment_url;
+      if (tpl.survey_url) document.getElementById('c-survey').value = tpl.survey_url;
+      if (tpl.description) document.getElementById('c-desc').value = tpl.description;
       if (tpl.note_default) document.getElementById('c-note').value = tpl.note_default;
     });
 
@@ -465,6 +518,9 @@
           credit_code: document.getElementById('c-credit').value,
           allow_remote: document.getElementById('c-remote').checked,
           need_checkout: document.getElementById('c-checkout').checked,
+          attachment_url: document.getElementById('c-attachment').value.trim(),
+          survey_url: document.getElementById('c-survey').value.trim(),
+          description: document.getElementById('c-desc').value.trim(),
           note_default: document.getElementById('c-note').value.trim()
         })
       });
@@ -522,6 +578,15 @@
       document.getElementById('right-active').classList.remove('hidden');
       document.getElementById('edit-course-msg').textContent = '';
 
+      selectedCourseThumbKey = c.thumb_r2_key || '';
+      const previewEl = document.getElementById('e-thumb-preview');
+      if (selectedCourseThumbKey) {
+        previewEl.src = fileUrl(selectedCourseThumbKey);
+        previewEl.classList.remove('hidden');
+      } else {
+        previewEl.classList.add('hidden');
+      }
+
       document.getElementById('e-id').value = c.course_id;
       document.getElementById('e-name').value = c.course_name || '';
       document.getElementById('e-instructor').value = c.instructor || '';
@@ -534,49 +599,70 @@
       document.getElementById('e-category').value = c.course_category || '';
       document.getElementById('e-train').value = c.train_code || '';
       document.getElementById('e-credit').value = c.credit_code || '';
+      document.getElementById('e-attachment').value = c.attachment_url || '';
+      document.getElementById('e-survey').value = c.survey_url || '';
+      document.getElementById('e-thumb').value = '';
       document.getElementById('e-remote').checked = Boolean(c.allow_remote);
       document.getElementById('e-checkout').checked = Boolean(c.need_checkout);
+      document.getElementById('e-desc').value = c.description || '';
       document.getElementById('e-note').value = c.note || '';
 
       await loadCourseReviews(courseId);
     }
 
-    // 編輯課程
     document.getElementById('edit-course-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const id = document.getElementById('e-id').value;
       const msgEl = document.getElementById('edit-course-msg');
-      const res = await apiFetch(`/api/admin/courses/${encodeURIComponent(id)}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          course_name: document.getElementById('e-name').value.trim(),
-          instructor: document.getElementById('e-instructor').value.trim(),
-          course_date: document.getElementById('e-date').value,
-          location_code: document.getElementById('e-location').value,
-          start_time: document.getElementById('e-start').value,
-          end_time: document.getElementById('e-end').value,
-          duration_minutes: Number(document.getElementById('e-duration').value),
-          expected_count: Number(document.getElementById('e-expected').value),
-          course_category: document.getElementById('e-category').value,
-          train_code: document.getElementById('e-train').value,
-          credit_code: document.getElementById('e-credit').value,
-          allow_remote: document.getElementById('e-remote').checked,
-          need_checkout: document.getElementById('e-checkout').checked,
-          note: document.getElementById('e-note').value.trim()
-        })
-      });
+      msgEl.className = 'msg';
+      msgEl.textContent = '儲存中...';
 
-      if (!res.ok) {
+      try {
+        let thumbKey = selectedCourseThumbKey;
+        const file = document.getElementById('e-thumb').files?.[0];
+        if (file) {
+          thumbKey = await uploadImageFile(file);
+        }
+
+        const res = await apiFetch(`/api/admin/courses/${encodeURIComponent(id)}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            course_name: document.getElementById('e-name').value.trim(),
+            instructor: document.getElementById('e-instructor').value.trim(),
+            course_date: document.getElementById('e-date').value,
+            location_code: document.getElementById('e-location').value,
+            start_time: document.getElementById('e-start').value,
+            end_time: document.getElementById('e-end').value,
+            duration_minutes: Number(document.getElementById('e-duration').value),
+            expected_count: Number(document.getElementById('e-expected').value),
+            course_category: document.getElementById('e-category').value,
+            train_code: document.getElementById('e-train').value,
+            credit_code: document.getElementById('e-credit').value,
+            attachment_url: document.getElementById('e-attachment').value.trim(),
+            survey_url: document.getElementById('e-survey').value.trim(),
+            thumb_r2_key: thumbKey,
+            allow_remote: document.getElementById('e-remote').checked,
+            need_checkout: document.getElementById('e-checkout').checked,
+            description: document.getElementById('e-desc').value.trim(),
+            note: document.getElementById('e-note').value.trim()
+          })
+        });
+
+        if (!res.ok) {
+          msgEl.className = 'msg err';
+          msgEl.textContent = res.data.error || '更新失敗';
+          return;
+        }
+        msgEl.className = 'msg ok';
+        msgEl.textContent = '課程設定已更新！';
+        await loadCourses(document.getElementById('filter-month').value);
+        await selectCourse(id);
+      } catch (err) {
         msgEl.className = 'msg err';
-        msgEl.textContent = res.data.error || '更新失敗';
-        return;
+        msgEl.textContent = err.message || '更新失敗';
       }
-      msgEl.className = 'msg ok';
-      msgEl.textContent = '課程設定已更新！';
-      await loadCourses(document.getElementById('filter-month').value);
     });
 
-    // 刪除課程
     document.getElementById('btn-delete-course').addEventListener('click', async () => {
       if (!selectedCourseId) return;
       if (!confirm('確定要刪除此課程及相關簽到紀錄嗎？此動作無法復原。')) return;
@@ -591,7 +677,6 @@
       }
     });
 
-    // 產生 / 刷新現場隨機 QR Code
     document.getElementById('btn-gen-qr').addEventListener('click', async () => {
       if (!selectedCourseId) return;
       const ttl = Number(document.getElementById('qr-ttl').value) || 20;
@@ -624,7 +709,6 @@
       qrTimer = setInterval(tick, 1000);
     });
 
-    // 該課程遠距簽到覆核
     async function loadCourseReviews(courseId) {
       const box = document.getElementById('course-review-list');
       const res = await apiFetch(`/api/admin/remote-reviews?course_id=${encodeURIComponent(courseId)}`);
@@ -662,7 +746,6 @@
       });
     }
 
-    // Teams 推播狀態與手動補推
     async function loadTeamsStatus() {
       const box = document.getElementById('teams-status-box');
       const res = await apiFetch('/api/admin/teams/status');
@@ -690,7 +773,6 @@
       await loadTeamsStatus();
     });
 
-    // 自動計算新增課程時數
     function calcCreateDur() {
       const s = document.getElementById('c-start').value;
       const e = document.getElementById('c-end').value;
@@ -703,41 +785,63 @@
     document.getElementById('c-start').addEventListener('change', calcCreateDur);
     document.getElementById('c-end').addEventListener('change', calcCreateDur);
 
-    // 新增課程
     document.getElementById('create-course-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const msgEl = document.getElementById('create-course-msg');
-      const res = await apiFetch('/api/admin/courses', {
-        method: 'POST',
-        body: JSON.stringify({
-          course_name: document.getElementById('c-name').value.trim(),
-          instructor: document.getElementById('c-instructor').value.trim(),
-          course_date: document.getElementById('c-date').value,
-          location_code: document.getElementById('c-location').value,
-          start_time: document.getElementById('c-start').value,
-          end_time: document.getElementById('c-end').value,
-          duration_minutes: Number(document.getElementById('c-duration').value),
-          expected_count: Number(document.getElementById('c-expected').value),
-          course_category: document.getElementById('c-category').value,
-          train_code: document.getElementById('c-train').value,
-          credit_code: document.getElementById('c-credit').value,
-          allow_remote: document.getElementById('c-remote').checked,
-          need_checkout: document.getElementById('c-checkout').checked,
-          note: document.getElementById('c-note').value.trim()
-        })
-      });
-      if (!res.ok) {
+      msgEl.className = 'msg';
+      msgEl.textContent = '建立中...';
+
+      try {
+        let thumbKey = '';
+        const thumbFile = document.getElementById('c-thumb').files?.[0];
+        if (thumbFile) {
+          thumbKey = await uploadImageFile(thumbFile);
+        }
+
+        const res = await apiFetch('/api/admin/courses', {
+          method: 'POST',
+          body: JSON.stringify({
+            course_name: document.getElementById('c-name').value.trim(),
+            instructor: document.getElementById('c-instructor').value.trim(),
+            course_date: document.getElementById('c-date').value,
+            location_code: document.getElementById('c-location').value,
+            start_time: document.getElementById('c-start').value,
+            end_time: document.getElementById('c-end').value,
+            duration_minutes: Number(document.getElementById('c-duration').value),
+            expected_count: Number(document.getElementById('c-expected').value),
+            course_category: document.getElementById('c-category').value,
+            train_code: document.getElementById('c-train').value,
+            credit_code: document.getElementById('c-credit').value,
+            attachment_url: document.getElementById('c-attachment').value.trim(),
+            survey_url: document.getElementById('c-survey').value.trim(),
+            thumb_r2_key: thumbKey,
+            allow_remote: document.getElementById('c-remote').checked,
+            need_checkout: document.getElementById('c-checkout').checked,
+            description: document.getElementById('c-desc').value.trim(),
+            note: document.getElementById('c-note').value.trim()
+          })
+        });
+
+        if (!res.ok) {
+          msgEl.className = 'msg err';
+          msgEl.textContent = res.data.error || '建立失敗';
+          return;
+        }
+
+        msgEl.className = 'msg ok';
+        msgEl.textContent = `課程已建立（時數 ${res.data.duration_minutes} 分鐘）`;
+        document.getElementById('c-name').value = '';
+        document.getElementById('c-attachment').value = '';
+        document.getElementById('c-survey').value = '';
+        document.getElementById('c-thumb').value = '';
+        document.getElementById('c-desc').value = '';
+        await loadCourses(document.getElementById('filter-month').value);
+      } catch (err) {
         msgEl.className = 'msg err';
-        msgEl.textContent = res.data.error || '建立失敗';
-        return;
+        msgEl.textContent = err.message || '建立失敗';
       }
-      msgEl.className = 'msg ok';
-      msgEl.textContent = `課程已建立（時數 ${res.data.duration_minutes} 分鐘）`;
-      document.getElementById('c-name').value = '';
-      await loadCourses(document.getElementById('filter-month').value);
     });
 
-    // 新增/更新選項與地點
     document.getElementById('option-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const msgEl = document.getElementById('opt-msg');
