@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>上課達成率統計｜亞東醫院藥學部</title>
+  <style>
+    :root {
+      --primary: #0f6cbd; --primary-dark: #0a4f8c; --bg: #f4f7fb; --card: #ffffff;
+      --text: #1f2937; --muted: #6b7280; --border: #e5e7eb; --success: #16a34a;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", sans-serif; background: var(--bg); color: var(--text); }
+    #navbar {
+      background: var(--primary); color: #fff; padding: 12px 20px;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .nav-brand { font-weight: 700; font-size: 1.05rem; }
+    .nav-links { display: flex; gap: 12px; flex-wrap: wrap; }
+    .nav-links a { color: rgba(255,255,255,0.85); text-decoration: none; padding: 4px 10px; border-radius: 6px; font-size: 0.95rem; }
+    .nav-links a.active, .nav-links a:hover { background: rgba(255,255,255,0.2); color: #fff; font-weight: 600; }
+    .nav-user { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; }
+    .btn-outline-sm { background: transparent; border: 1px solid #fff; color: #fff; padding: 4px 10px; border-radius: 6px; cursor: pointer; }
+    .container { max-width: 960px; margin: 20px auto; padding: 0 16px; }
+    .card { background: var(--card); border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 18px; }
+    h2 { margin-top: 0; font-size: 1.2rem; border-bottom: 2px solid var(--bg); padding-bottom: 10px; }
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
+    input, select { padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.95rem; }
+    .btn { background: var(--primary); color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-size: 0.92rem; font-weight: 600; cursor: pointer; }
+    .btn:hover { background: var(--primary-dark); }
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+    .stat-box { border: 1px solid var(--border); border-radius: 10px; padding: 16px; background: #fafcff; }
+    .stat-title { font-size: 0.9rem; color: var(--muted); font-weight: 600; }
+    .stat-pct { font-size: 1.8rem; font-weight: 800; color: var(--primary-dark); margin: 6px 0; }
+    .stat-sub { font-size: 0.88rem; color: var(--text); }
+    .progress-wrap { width: 100%; height: 10px; background: #e5e7eb; border-radius: 999px; overflow: hidden; margin-top: 10px; }
+    .progress-bar { height: 100%; background: var(--success); transition: width 0.3s ease; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    th, td { border-bottom: 1px solid var(--border); padding: 10px 12px; text-align: left; font-size: 0.92rem; }
+    th { background: #f8fafc; font-weight: 700; color: var(--muted); }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <header id="navbar"></header>
+
+  <main class="container">
+    <div id="need-login" class="card hidden">
+      <h2>請先登入</h2>
+      <p>查看個人上課達成率前，請先至首頁登入。</p>
+      <a href="index.html" class="btn" style="text-decoration:none; display:inline-block;">前往登入</a>
+    </div>
+
+    <div id="stats-panel" class="hidden">
+      <section class="card">
+        <div class="toolbar">
+          <h2 style="margin:0; border:none; padding:0; flex:1;">個人上課達成率統計</h2>
+          <label for="period-input" style="font-weight:600; font-size:0.9rem;">統計年度/期間：</label>
+          <input id="period-input" type="text" value="2026" style="width:110px;" />
+          <button id="btn-reload" class="btn">查詢</button>
+        </div>
+
+        <div class="stats-grid" id="kpi-cards"></div>
+      </section>
+
+      <section class="card">
+        <h2>各課程積點分類明細</h2>
+        <div id="credit-table-wrap">載入中...</div>
+      </section>
+    </div>
+  </main>
+
+  <script type="module">
+    import { apiFetch, getUser, renderNavbar } from './js/api.js';
+
+    async function init() {
+      const user = getUser();
+      renderNavbar('stats');
+
+      if (!user) {
+        document.getElementById('need-login').classList.remove('hidden');
+        return;
+      }
+
+      document.getElementById('stats-panel').classList.remove('hidden');
+      await loadStats();
+    }
+
+    async function loadStats() {
+      const period = document.getElementById('period-input').value.trim() || '2026';
+      const res = await apiFetch(`/api/stats/me?period=${encodeURIComponent(period)}`);
+      const kpiEl = document.getElementById('kpi-cards');
+      const tableWrap = document.getElementById('credit-table-wrap');
+
+      if (!res.ok) {
+        kpiEl.innerHTML = `<p style="color:#dc2626;">統計資料載入失敗：${res.data.error || ''}</p>`;
+        return;
+      }
+
+      const s = res.data.stats;
+      const cards = [
+        {
+          title: '累計上課時數達成率',
+          pct: s.hours.achievement_pct,
+          detail: `已累積 ${s.hours.earned_hours} 小時（${s.hours.earned_minutes} 分鐘）／ 目標 ${s.hours.target_hours} 小時`
+        },
+        {
+          title: '完成課程數達成率',
+          pct: s.courses.achievement_pct,
+          detail: `已完成 ${s.courses.completed_count} 堂 ／ 目標 ${s.courses.target_count} 堂`
+        },
+        {
+          title: '行事曆追蹤課程完成率',
+          pct: s.bookmarks.completion_pct,
+          detail: `已追蹤 ${s.bookmarks.tracked_count} 堂 ／ 已完成 ${s.bookmarks.completed_count} 堂`
+        }
+      ];
+
+      kpiEl.innerHTML = cards.map((c) => `
+        <div class="stat-box">
+          <div class="stat-title">${c.title}</div>
+          <div class="stat-pct">${c.pct}%</div>
+          <div class="stat-sub">${c.detail}</div>
+          <div class="progress-wrap">
+            <div class="progress-bar" style="width:${Math.min(100, Math.max(0, c.pct))}%;"></div>
+          </div>
+        </div>
+      `).join('');
+
+      const list = s.by_credit || [];
+      if (list.length === 0) {
+        tableWrap.innerHTML = `<p style="color:var(--muted);">此期間尚無已核准的有效積點紀錄</p>`;
+        return;
+      }
+
+      tableWrap.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>積點代碼</th>
+              <th>積點名稱</th>
+              <th>完成堂數</th>
+              <th>累計分鐘數</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${list.map((row) => `
+              <tr>
+                <td><strong>${row.credit_code}</strong></td>
+                <td>${row.credit_name}</td>
+                <td>${row.count}</td>
+                <td>${row.minutes} 分鐘</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+
+    document.getElementById('btn-reload').addEventListener('click', loadStats);
+    init();
+  </script>
+</body>
+</html>
