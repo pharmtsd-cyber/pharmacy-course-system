@@ -23,7 +23,9 @@ function populateUserDropdowns() {
     if (!sel) return;
     const list = opts.filter((o) => o.category === cat);
     const items = list.length ? list.map((o) => o.name) : defaults;
+    const prev = sel.value;
     sel.innerHTML = items.map((v) => `<option value="${v}">${v}</option>`).join('');
+    if (prev && items.includes(prev)) sel.value = prev;
   };
 
   fillSelect('uf-dept', 'staff_dept', ['藥學教育組', '門診藥局', '住院藥局', '急診藥局', '調劑組', '臨床藥學組']);
@@ -90,12 +92,21 @@ function renderUsersTable() {
   const list = allUsers.filter((u) => {
     if (st !== 'ALL' && u.status !== st) return false;
     if (!kw) return true;
-    return `${u.user_id} ${u.name} ${u.department || ''} ${u.mgmt_role || ''}`.toLowerCase().includes(kw);
+    return `${u.user_id || ''} ${u.name || ''} ${u.department || ''} ${u.mgmt_role || ''} ${u.email || ''}`.toLowerCase().includes(kw);
   });
+
+  const cntEl = document.getElementById('u-count-display');
+  if (cntEl) cntEl.textContent = String(list.length);
 
   document.getElementById('users-table-wrap').innerHTML = `
     <table>
-      <thead><tr><th>工號</th><th>姓名</th><th>狀態</th><th>單位</th><th>藥師職稱</th><th>學員/教師</th><th>管理權限</th><th>操作</th></tr></thead>
+      <thead>
+        <tr>
+          <th>員工編號</th><th>姓名</th><th>狀態</th><th>單位</th><th>藥師職稱</th>
+          <th>資訊層級</th><th>學員 / 教師</th><th>管理權限</th><th>到職/離職</th>
+          <th>Email</th><th>更新時間</th><th>操作</th>
+        </tr>
+      </thead>
       <tbody>
         ${list.map((u) => `
           <tr>
@@ -104,15 +115,19 @@ function renderUsersTable() {
             <td>${u.status || '在職'}</td>
             <td>${u.department || '-'}</td>
             <td>${u.mgmt_role || '-'}</td>
+            <td>${u.info_level || 'C'}</td>
             <td>${u.student_role || '非學員'} / ${u.teacher_role || '非教師'}</td>
             <td>${u.is_admin === '是' ? '是' : '否'}</td>
+            <td>${u.join_date || '-'} / ${u.leave_date || '-'}</td>
+            <td>${u.email || '-'}</td>
+            <td>${u.updated_at || '-'}</td>
             <td>
               <button type="button" class="btn btn-sm" data-edit-u="${u.user_id}">編輯</button>
-              <button type="button" class="btn btn-sm btn-secondary" data-reset-pwd="${u.user_id}">重設密碼</button>
+              <button type="button" class="btn btn-sm btn-secondary" data-reset-pwd="${u.user_id}">重設密碼為工號</button>
               <button type="button" class="btn btn-sm btn-danger" data-del-u="${u.user_id}">刪除</button>
             </td>
           </tr>
-        `).join('')}
+        `).join('') || '<tr><td colspan="12">查無符合條件的人員資料</td></tr>'}
       </tbody>
     </table>
   `;
@@ -126,31 +141,35 @@ function renderUsersTable() {
       document.getElementById('uf-status').value = u.status || '在職';
       document.getElementById('uf-dept').value = u.department || '';
       document.getElementById('uf-mgmt').value = u.mgmt_role || '一般藥師';
+      document.getElementById('uf-level').value = u.info_level || 'C';
       document.getElementById('uf-student').value = u.student_role || '非學員';
       document.getElementById('uf-teacher').value = u.teacher_role || '非教師';
       document.getElementById('uf-admin').value = u.is_admin || '否';
       document.getElementById('uf-email').value = u.email || '';
+      document.getElementById('uf-join').value = u.join_date || '';
+      document.getElementById('uf-leave').value = u.leave_date || '';
     });
   });
 
   document.querySelectorAll('[data-reset-pwd]').forEach((b) => {
     b.addEventListener('click', async () => {
       const uid = b.dataset.resetPwd;
-      if (!confirm(`確定要將 ${uid} 的密碼重設為預設值（${uid}）嗎？`)) return;
+      if (!confirm(`確定要將「${uid}」的密碼重設為預設值（${uid}）嗎？`)) return;
       const r = await apiFetch('/api/admin/users/reset-password', {
         method: 'POST',
         body: JSON.stringify({ user_id: uid })
       });
-      if (r.ok) alert(`已將 ${uid} 的密碼重設為預設值：${r.data.default_password}`);
+      if (r.ok) alert(`已將 ${uid} 密碼重設為預設值（${r.data.default_password}）`);
       else alert(r.data.error || '重設失敗');
     });
   });
 
   document.querySelectorAll('[data-del-u]').forEach((b) => {
     b.addEventListener('click', async () => {
-      if (!confirm(`確定刪除人員 ${b.dataset.delU} 嗎？`)) return;
+      if (!confirm(`確定要永久刪除員工「${b.dataset.delU}」嗎？`)) return;
       const r = await apiFetch(`/api/admin/users/${encodeURIComponent(b.dataset.delU)}`, { method: 'DELETE' });
       if (r.ok) await loadUsersList();
+      else alert(r.data.error || '刪除失敗');
     });
   });
 }
@@ -169,7 +188,6 @@ async function loadCertTemplate() {
 export async function initUsersAndMetaAdmin(onMetaLoaded) {
   window.__onMetaReloaded = onMetaLoaded;
 
-  // 地點與分類分頁切換
   document.querySelectorAll('[data-meta-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
       document.querySelectorAll('[data-meta-tab]').forEach((b) => b.classList.remove('active'));
@@ -223,7 +241,6 @@ export async function initUsersAndMetaAdmin(onMetaLoaded) {
     }
   });
 
-  // 員工儲存
   document.getElementById('user-edit-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const msg = document.getElementById('uf-msg');
@@ -235,24 +252,27 @@ export async function initUsersAndMetaAdmin(onMetaLoaded) {
         status: document.getElementById('uf-status').value,
         department: document.getElementById('uf-dept').value,
         mgmt_role: document.getElementById('uf-mgmt').value,
+        info_level: document.getElementById('uf-level').value,
         student_role: document.getElementById('uf-student').value,
         teacher_role: document.getElementById('uf-teacher').value,
         is_admin: document.getElementById('uf-admin').value,
-        email: document.getElementById('uf-email').value.trim()
+        email: document.getElementById('uf-email').value.trim(),
+        join_date: document.getElementById('uf-join').value,
+        leave_date: document.getElementById('uf-leave').value
       })
     });
     msg.className = res.ok ? 'msg ok' : 'msg err';
-    msg.textContent = res.ok ? '人員資料與權限已儲存！' : (res.data.error || '儲存失敗');
+    msg.textContent = res.ok ? (res.data.message || '人員資料已儲存！') : (res.data.error || '儲存失敗');
     if (res.ok) await loadUsersList();
   });
 
+  document.getElementById('btn-refresh-users')?.addEventListener('click', loadUsersList);
   document.getElementById('btn-clear-user-form').addEventListener('click', () => {
     document.getElementById('user-edit-form').reset();
   });
   document.getElementById('u-search')?.addEventListener('input', renderUsersTable);
   document.getElementById('u-status-filter')?.addEventListener('change', renderUsersTable);
 
-  // 匯出 Excel (台灣時間 yyyy/MM/DD HH:mm:SS)
   document.getElementById('btn-export-courses').addEventListener('click', async () => {
     const res = await apiFetch('/api/admin/export-data');
     if (res.ok) downloadExcelCsv(`femh_courses_${new Date().toISOString().slice(0, 10)}.csv`, res.data.courses || [], ['created_at', 'updated_at']);
@@ -263,7 +283,6 @@ export async function initUsersAndMetaAdmin(onMetaLoaded) {
     if (res.ok) downloadExcelCsv(`femh_attendance_${new Date().toISOString().slice(0, 10)}.csv`, res.data.records || [], ['checkin_time', 'checkout_time', 'reviewed_at']);
   });
 
-  // 學習護照與單堂證明
   document.getElementById('btn-gen-passport').addEventListener('click', async () => {
     const userId = document.getElementById('pp-user').value;
     const year = document.getElementById('pp-year').value.trim() || '2026';
