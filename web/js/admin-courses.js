@@ -420,7 +420,5 @@ async function syncActiveHeadcountToCreateForm() {
   if (!res.ok) return;
   const hc = Number(res.data.active_headcount) || 0;
   const expInput = document.getElementById('c-expected');
-  if (expInput && hc > 0) {
-    expInput.value = hc;
-  }
+  if (expInput) expInput.value = hc;
 }
