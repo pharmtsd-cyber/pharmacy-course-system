@@ -5,16 +5,34 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>課程與行事曆｜亞東醫院藥學部</title>
   <style>
-    .wrap { max-width: 1000px; margin: 0 auto; }
+    .wrap { max-width: 1040px; margin: 0 auto; }
     .card { background: var(--card); border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 16px; }
     .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 16px; }
     .toolbar-left, .toolbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     input[type="month"], input[type="text"] { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.92rem; }
-    .btn { background: var(--primary); color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-size: 0.9rem; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-block; }
+    .btn { background: var(--primary); color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-size: 0.9rem; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
     .btn:hover { background: var(--primary-dark); }
+    .btn-sm { padding: 5px 10px; font-size: 0.82rem; }
+    .btn-outline { background: #fff; color: var(--primary); border: 1px solid var(--primary); }
+    .btn-outline:hover { background: #eff6ff; }
     .btn-ghost { background: #eef2f7; color: var(--text); }
     .btn-ghost.active { background: var(--primary); color: #fff; }
-    .course-item { border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; background: #fff; }
+    .course-item {
+      border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px;
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 14px; background: #fff;
+    }
+    .course-left-group { display: flex; gap: 14px; align-items: flex-start; flex: 1; min-width: 260px; }
+    .course-thumb {
+      width: 84px; height: 84px; object-fit: cover; border-radius: 10px; border: 1px solid var(--border);
+      cursor: pointer; flex-shrink: 0; background: #f1f5f9;
+    }
+    .course-thumb-placeholder {
+      width: 84px; height: 84px; border-radius: 10px; border: 1px dashed var(--border);
+      display: flex; align-items: center; justify-content: center; font-size: 0.78rem; color: var(--muted);
+      background: #f8fafc; flex-shrink: 0; text-align: center; padding: 4px;
+    }
+    .course-desc { font-size: 0.9rem; color: #374151; margin: 6px 0 8px; line-height: 1.5; }
+    .course-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
     .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; margin-right: 6px; }
     .badge-remote { background: #dcfce7; color: #166534; }
     .badge-onsite { background: #e0f2fe; color: #075985; }
@@ -28,6 +46,12 @@
     .cal-day { font-size: 0.82rem; font-weight: 700; color: var(--muted); }
     .cal-event { font-size: 0.75rem; background: #e0f2fe; color: #0369a1; padding: 3px 5px; border-radius: 4px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .cal-event.tracked { background: #fef3c7; color: #92400e; border-left: 3px solid #f59e0b; }
+    /* 圖片放大燈箱 */
+    .img-modal {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.75); display: flex;
+      align-items: center; justify-content: center; z-index: 99; padding: 16px;
+    }
+    .img-modal img { max-width: 95vw; max-height: 88vh; border-radius: 10px; background: #fff; }
     .hidden { display: none !important; }
   </style>
 </head>
@@ -44,7 +68,8 @@
         <div class="toolbar-left">
           <label for="month-picker" style="font-weight:600; font-size:0.9rem;">月份：</label>
           <input id="month-picker" type="month" />
-          <input id="keyword-input" type="text" placeholder="搜尋課程名稱或講師..." />
+          <button type="button" id="btn-all-courses" class="btn btn-sm btn-ghost">全部月份</button>
+          <input id="keyword-input" type="text" placeholder="搜尋課名、介紹、講師..." />
           <label style="display:flex; align-items:center; gap:4px; font-size:0.9rem; cursor:pointer;">
             <input id="only-tracked" type="checkbox" /> 只看我追蹤的課程
           </label>
@@ -55,13 +80,18 @@
         </div>
       </div>
 
-      <div id="course-list-view"></div>
+      <div id="course-list-view">載入課程中...</div>
       <div id="course-cal-view" class="hidden"></div>
     </section>
   </div>
 
+  <!-- 點擊課程大頭貼放大檢視 -->
+  <div id="img-modal" class="img-modal hidden" onclick="this.classList.add('hidden')">
+    <img id="img-modal-src" src="" alt="課程圖檔放大" />
+  </div>
+
   <script type="module">
-    import { apiFetch, getUser, renderLayout } from './js/api.js';
+    import { apiFetch, getUser, renderLayout, fileUrl } from './js/api.js';
 
     let allCourses = [];
     let currentView = 'list';
@@ -86,9 +116,14 @@
       await loadCourses(picker.value);
     }
 
-    async function loadCourses(month) {
-      const res = await apiFetch(`/api/courses?month=${encodeURIComponent(month)}`);
-      if (!res.ok) return;
+    async function loadCourses(month = '') {
+      const q = month ? `?month=${encodeURIComponent(month)}` : '';
+      const res = await apiFetch(`/api/courses${q}`);
+      if (!res.ok) {
+        document.getElementById('course-list-view').innerHTML =
+          `<p style="color:var(--danger);">課程載入失敗：${res.data.error || '請確認網路與 API 連線'}</p>`;
+        return;
+      }
       allCourses = res.data.courses || [];
       renderCourses();
     }
@@ -111,7 +146,7 @@
       return allCourses.filter((c) => {
         if (onlyTracked && !c.is_bookmarked) return false;
         if (kw) {
-          const hay = `${c.course_name || ''} ${c.instructor || ''} ${c.location_name || ''}`.toLowerCase();
+          const hay = `${c.course_name || ''} ${c.description || ''} ${c.instructor || ''} ${c.location_name || ''}`.toLowerCase();
           if (!hay.includes(kw)) return false;
         }
         return true;
@@ -127,35 +162,64 @@
         listEl.classList.remove('hidden');
         calEl.classList.add('hidden');
         if (list.length === 0) {
-          listEl.innerHTML = `<p style="color:var(--muted); text-align:center; padding:24px;">目前沒有符合條件的課程</p>`;
+          listEl.innerHTML = `<p style="color:var(--muted); text-align:center; padding:24px;">目前沒有符合條件的課程（可點選「全部月份」查看其他日期課程）</p>`;
           return;
         }
-        listEl.innerHTML = list.map((c) => `
-          <div class="course-item">
-            <div>
-              <div style="margin-bottom:6px;">
-                <span class="badge ${c.allow_remote ? 'badge-remote' : 'badge-onsite'}">
-                  ${c.allow_remote ? '可遠距簽到' : '僅現場簽到'}
-                </span>
-                ${c.credit_code ? `<span class="badge badge-credit">${c.credit_code} ${c.credit_name || ''}</span>` : ''}
-                <span style="font-size:0.85rem; color:var(--muted);">${c.course_date} ${c.start_time}-${c.end_time}（${c.duration_minutes} 分鐘）</span>
+        listEl.innerHTML = list.map((c) => {
+          const thumbHtml = c.thumb_r2_key
+            ? `<img class="course-thumb" src="${fileUrl(c.thumb_r2_key)}" alt="${c.course_name}" data-zoom="${fileUrl(c.thumb_r2_key)}" title="點選放大檢視" />`
+            : `<div class="course-thumb-placeholder">無課程圖檔</div>`;
+
+          const attachmentBtn = c.attachment_url
+            ? `<a class="btn btn-sm btn-outline" href="${c.attachment_url}" target="_blank" rel="noopener">📎 講義 / 附件資料</a>`
+            : '';
+
+          const surveyBtn = c.survey_url
+            ? `<a class="btn btn-sm btn-outline" href="${c.survey_url}" target="_blank" rel="noopener">📝 滿意度問卷</a>`
+            : '';
+
+          return `
+            <div class="course-item">
+              <div class="course-left-group">
+                ${thumbHtml}
+                <div style="flex:1; min-width:200px;">
+                  <div style="margin-bottom:4px;">
+                    <span class="badge ${c.allow_remote ? 'badge-remote' : 'badge-onsite'}">
+                      ${c.allow_remote ? '可遠距簽到' : '僅現場簽到'}
+                    </span>
+                    ${c.credit_code ? `<span class="badge badge-credit">${c.credit_code} ${c.credit_name || ''}</span>` : ''}
+                    <span style="font-size:0.84rem; color:var(--muted);">${c.course_date} ${c.start_time}-${c.end_time}（${c.duration_minutes} 分鐘）</span>
+                  </div>
+                  <div style="font-weight:700; font-size:1.06rem;">${c.course_name}</div>
+                  <div style="font-size:0.86rem; color:var(--muted); margin-top:2px;">
+                    地點：${c.location_name || c.location_code || '未定'} ｜ 講師：${c.instructor || '未定'}
+                  </div>
+                  ${c.description ? `<div class="course-desc">${c.description}</div>` : ''}
+                  <div class="course-links">
+                    ${attachmentBtn}
+                    ${surveyBtn}
+                  </div>
+                </div>
               </div>
-              <div style="font-weight:700; font-size:1.05rem; margin-bottom:4px;">${c.course_name}</div>
-              <div style="font-size:0.88rem; color:var(--muted);">
-                地點：${c.location_name || c.location_code || '未定'} ｜ 講師：${c.instructor || '未定'}
+              <div style="display:flex; gap:8px; align-items:center;">
+                <button type="button" class="star-btn ${c.is_bookmarked ? 'tracked' : ''}" data-bm="${c.course_id}">
+                  ${c.is_bookmarked ? '★ 已追蹤' : '☆ 追蹤'}
+                </button>
+                <a class="btn btn-sm" href="checkin.html?course_id=${encodeURIComponent(c.course_id)}">前往簽到</a>
               </div>
             </div>
-            <div style="display:flex; gap:8px; align-items:center;">
-              <button type="button" class="star-btn ${c.is_bookmarked ? 'tracked' : ''}" data-bm="${c.course_id}">
-                ${c.is_bookmarked ? '★ 已追蹤' : '☆ 追蹤'}
-              </button>
-              <a class="btn" href="checkin.html?course_id=${encodeURIComponent(c.course_id)}">前往簽到</a>
-            </div>
-          </div>
-        `).join('');
+          `;
+        }).join('');
 
         listEl.querySelectorAll('[data-bm]').forEach((btn) => {
           btn.addEventListener('click', () => toggleBookmark(btn.dataset.bm));
+        });
+
+        listEl.querySelectorAll('[data-zoom]').forEach((img) => {
+          img.addEventListener('click', () => {
+            document.getElementById('img-modal-src').src = img.dataset.zoom;
+            document.getElementById('img-modal').classList.remove('hidden');
+          });
         });
       } else {
         listEl.classList.add('hidden');
@@ -165,7 +229,7 @@
     }
 
     function renderCalendar(courses) {
-      const monthStr = document.getElementById('month-picker').value;
+      const monthStr = document.getElementById('month-picker').value || getCurrentMonthStr();
       const [y, m] = monthStr.split('-').map(Number);
       const firstDay = new Date(y, m - 1, 1).getDay();
       const daysInMonth = new Date(y, m, 0).getDate();
@@ -194,6 +258,10 @@
     }
 
     document.getElementById('month-picker').addEventListener('change', (e) => loadCourses(e.target.value));
+    document.getElementById('btn-all-courses').addEventListener('click', () => {
+      document.getElementById('month-picker').value = '';
+      loadCourses('');
+    });
     document.getElementById('keyword-input').addEventListener('input', renderCourses);
     document.getElementById('only-tracked').addEventListener('change', renderCourses);
     document.getElementById('view-list-btn').addEventListener('click', () => {
