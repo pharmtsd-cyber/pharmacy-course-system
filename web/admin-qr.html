@@ -7,15 +7,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <style>
     :root {
-      --primary: #0f6cbd;
-      --primary-dark: #0a4f8c;
-      --bg: #f4f7fb;
-      --card: #ffffff;
-      --text: #1f2937;
-      --muted: #6b7280;
-      --border: #e5e7eb;
-      --danger: #dc2626;
-      --success: #16a34a;
+      --primary: #0f6cbd; --primary-dark: #0a4f8c; --bg: #f4f7fb; --card: #ffffff;
+      --text: #1f2937; --muted: #6b7280; --border: #e5e7eb; --danger: #dc2626; --success: #16a34a;
     }
     * { box-sizing: border-box; }
     body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", sans-serif; background: var(--bg); color: var(--text); }
@@ -31,11 +24,11 @@
     .btn-outline-sm { background: transparent; border: 1px solid #fff; color: #fff; padding: 4px 10px; border-radius: 6px; cursor: pointer; }
     .container { max-width: 1000px; margin: 20px auto; padding: 0 16px; }
     .card { background: var(--card); border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 20px; }
-    h2 { margin-top: 0; font-size: 1.2rem; border-bottom: 2px solid var(--bg); padding-bottom: 10px; }
+    h2 { margin-top: 0; font-size: 1.15rem; border-bottom: 2px solid var(--bg); padding-bottom: 10px; }
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
     .form-group { margin-bottom: 12px; }
     label { display: block; font-size: 0.88rem; font-weight: 600; margin-bottom: 5px; }
-    input, select, textarea { width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.95rem; }
+    input, select { width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.95rem; }
     .checkbox-row { display: flex; gap: 20px; align-items: center; margin: 10px 0 16px; flex-wrap: wrap; }
     .checkbox-row label { display: flex; align-items: center; gap: 6px; margin: 0; cursor: pointer; font-weight: 500; }
     .checkbox-row input { width: auto; }
@@ -44,15 +37,9 @@
     .btn-success { background: var(--success); }
     .btn-danger { background: var(--danger); }
     .btn-sm { padding: 6px 12px; font-size: 0.85rem; }
-    .qr-box {
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      padding: 20px; border: 2px dashed var(--border); border-radius: 12px; margin-top: 16px; background: #fafafa;
-    }
-    #qr-canvas { margin: 12px 0; padding: 12px; background: #fff; border-radius: 8px; box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
-    .review-item {
-      border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 10px;
-      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
-    }
+    .qr-box { display: flex; flex-direction: column; align-items: center; padding: 20px; border: 2px dashed var(--border); border-radius: 12px; margin-top: 16px; background: #fafafa; }
+    #qr-canvas { margin: 12px 0; padding: 12px; background: #fff; border-radius: 8px; }
+    .review-item { border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 10px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
     .msg { margin-top: 10px; font-size: 0.92rem; font-weight: 600; }
     .msg.ok { color: var(--success); }
     .msg.err { color: var(--danger); }
@@ -64,15 +51,86 @@
 
   <main class="container">
     <div id="no-auth" class="card hidden">
-      <h2 style="color:var(--danger);">權限不足</h2>
-      <p>此頁面僅限「藥學教育組」或「系統管理員」使用，請先返回首頁登入。</p>
+      <h2 style="color:var(--danger);">權限不足或尚未登入</h2>
+      <p id="no-auth-detail">此頁面僅限「藥學教育組」或「系統管理員」使用，請先返回首頁登入。</p>
       <a href="index.html" class="btn" style="text-decoration:none; display:inline-block;">返回首頁</a>
     </div>
 
     <div id="admin-content" class="hidden">
-      <!-- 1. 現場隨機 QR Code 產生器 -->
+      <!-- 1. 建立新課程 -->
       <section class="card">
-        <h2>1. 產生 / 刷新現場隨機 QR Code（免覆核）</h2>
+        <h2>1. 建立新課程</h2>
+        <form id="create-course-form">
+          <div class="grid-2">
+            <div class="form-group">
+              <label for="c-name">課程名稱 *</label>
+              <input id="c-name" type="text" required placeholder="例如：臨床藥學案例討論" />
+            </div>
+            <div class="form-group">
+              <label for="c-instructor">授課講師</label>
+              <input id="c-instructor" type="text" placeholder="講師姓名" />
+            </div>
+            <div class="form-group">
+              <label for="c-date">上課日期 *</label>
+              <input id="c-date" type="date" required />
+            </div>
+            <div class="form-group">
+              <label for="c-location">上課地點</label>
+              <select id="c-location">
+                <option value="B1">藥學部多功能教室</option>
+                <option value="001.">B1視訊會議室</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="c-start">起始時間 *</label>
+              <input id="c-start" type="time" value="08:00" required />
+            </div>
+            <div class="form-group">
+              <label for="c-end">結束時間 *</label>
+              <input id="c-end" type="time" value="09:00" required />
+            </div>
+            <div class="form-group">
+              <label for="c-duration">自動計算時數（分鐘）</label>
+              <input id="c-duration" type="number" value="60" readonly style="background:#f9fafb;" />
+            </div>
+            <div class="form-group">
+              <label for="c-expected">應到 / 預計人數</label>
+              <input id="c-expected" type="number" value="30" min="0" />
+            </div>
+            <div class="form-group">
+              <label for="c-train">訓練類別</label>
+              <select id="c-train">
+                <option value="A1">A1 部內主辦-單位性課程</option>
+                <option value="B1">B1 院外課程公告</option>
+                <option value="C1">C1 院內課程公告</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="c-credit">課程積點代碼</label>
+              <select id="c-credit">
+                <option value="">無積點分類</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="checkbox-row">
+            <label><input id="c-remote" type="checkbox" /> 開放遠距簽到（限亞東醫院範圍內，需教育組覆核）</label>
+            <label><input id="c-checkout" type="checkbox" /> 需要簽退</label>
+          </div>
+
+          <div class="form-group">
+            <label for="c-note">備註 / 課程連結</label>
+            <input id="c-note" type="text" placeholder="選填" />
+          </div>
+
+          <button type="submit" class="btn">建立課程</button>
+          <div id="create-course-msg" class="msg"></div>
+        </form>
+      </section>
+
+      <!-- 2. 現場隨機 QR Code 產生器 -->
+      <section class="card">
+        <h2>2. 產生 / 刷新現場隨機 QR Code（免覆核）</h2>
         <div class="grid-2">
           <div class="form-group">
             <label for="qr-course-select">選擇課程</label>
@@ -93,75 +151,13 @@
         </div>
       </section>
 
-      <!-- 2. 遠距簽到待覆核清單 -->
+      <!-- 3. 遠距簽到待覆核清單 -->
       <section class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-          <h2 style="margin:0; border:none; padding:0;">2. 遠距定位簽到覆核清單</h2>
+          <h2 style="margin:0; border:none; padding:0;">3. 遠距定位簽到覆核清單</h2>
           <button id="btn-refresh-reviews" class="btn btn-sm">重新整理</button>
         </div>
         <div id="review-list">載入中...</div>
-      </section>
-
-      <!-- 3. 建立新課程 -->
-      <section class="card">
-        <h2>3. 建立新課程</h2>
-        <form id="create-course-form">
-          <div class="grid-2">
-            <div class="form-group">
-              <label for="c-name">課程名稱 *</label>
-              <input id="c-name" type="text" required placeholder="例如：臨床藥學案例討論" />
-            </div>
-            <div class="form-group">
-              <label for="c-instructor">授課講師</label>
-              <input id="c-instructor" type="text" placeholder="講師姓名" />
-            </div>
-            <div class="form-group">
-              <label for="c-date">上課日期 *</label>
-              <input id="c-date" type="date" required />
-            </div>
-            <div class="form-group">
-              <label for="c-location">上課地點</label>
-              <select id="c-location"></select>
-            </div>
-            <div class="form-group">
-              <label for="c-start">起始時間 *</label>
-              <input id="c-start" type="time" value="08:00" required />
-            </div>
-            <div class="form-group">
-              <label for="c-end">結束時間 *</label>
-              <input id="c-end" type="time" value="09:00" required />
-            </div>
-            <div class="form-group">
-              <label for="c-duration">自動計算時數（分鐘）</label>
-              <input id="c-duration" type="number" value="60" readonly style="background:#f9fafb;" />
-            </div>
-            <div class="form-group">
-              <label for="c-expected">應到 / 預計人數</label>
-              <input id="c-expected" type="number" value="30" min="0" />
-            </div>
-            <div class="form-group">
-              <label for="c-train">訓練類別</label>
-              <select id="c-train"></select>
-            </div>
-            <div class="form-group">
-              <label for="c-credit">課程積點代碼</label>
-              <select id="c-credit"></select>
-            </div>
-          </div>
-
-          <div class="checkbox-row">
-            <label><input id="c-remote" type="checkbox" /> 開放遠距簽到（限亞東醫院範圍內，需教育組覆核）</label>
-            <label><input id="c-checkout" type="checkbox" /> 需要簽退</label>
-          </div>
-
-          <div class="form-group">
-            <label for="c-note">備註 / 課程連結</label>
-            <input id="c-note" type="text" placeholder="選填" />
-          </div>
-
-          <button type="submit" class="btn">建立課程</button>
-          <div id="create-course-msg" class="msg"></div>
-        </form>
       </section>
 
       <!-- 4. Teams 推播測試 -->
@@ -185,44 +181,60 @@
       const user = getUser();
       renderNavbar('admin');
 
-      if (!user || !user.is_edu_admin) {
+      if (!user) {
         document.getElementById('no-auth').classList.remove('hidden');
+        document.getElementById('no-auth-detail').textContent = '尚未取得登入資訊，請先返回首頁登入。';
+        return;
+      }
+
+      if (!user.is_edu_admin) {
+        document.getElementById('no-auth').classList.remove('hidden');
+        document.getElementById('no-auth-detail').textContent =
+          `目前登入帳號為 ${user.name}（${user.department || '未填部門'}），非藥學教育組或管理員。`;
         return;
       }
 
       document.getElementById('admin-content').classList.remove('hidden');
       document.getElementById('c-date').value = new Date().toISOString().slice(0, 10);
 
-      await Promise.all([loadMeta(), loadCourseSelect(), loadPendingReviews()]);
+      try { await loadMeta(); } catch (err) { console.error(err); }
+      try { await loadCourseSelect(); } catch (err) { console.error(err); }
+      try { await loadPendingReviews(); } catch (err) { console.error(err); }
     }
 
-    // 載入地點、訓練代碼、積點代碼
     async function loadMeta() {
       const res = await apiFetch('/api/meta');
       if (!res.ok) return;
 
-      const locSel = document.getElementById('c-location');
-      locSel.innerHTML = (res.data.locations || [])
-        .map((l) => `<option value="${l.location_code}">${l.location_name}</option>`).join('');
+      if (res.data.locations?.length) {
+        document.getElementById('c-location').innerHTML = res.data.locations
+          .map((l) => `<option value="${l.location_code}">${l.location_name}</option>`).join('');
+      }
 
       const options = res.data.options || [];
-      document.getElementById('c-train').innerHTML = options
-        .filter((o) => o.category === 'train_code')
-        .map((o) => `<option value="${o.code}">${o.code} ${o.name}</option>`).join('');
+      const trains = options.filter((o) => o.category === 'train_code');
+      if (trains.length) {
+        document.getElementById('c-train').innerHTML = trains
+          .map((o) => `<option value="${o.code}">${o.code} ${o.name}</option>`).join('');
+      }
 
-      document.getElementById('c-credit').innerHTML = `<option value="">無積點分類</option>` + options
-        .filter((o) => o.category === 'credit_code')
-        .map((o) => `<option value="${o.code}">${o.code} ${o.name}</option>`).join('');
+      const credits = options.filter((o) => o.category === 'credit_code');
+      if (credits.length) {
+        document.getElementById('c-credit').innerHTML = `<option value="">無積點分類</option>` + credits
+          .map((o) => `<option value="${o.code}">${o.code} ${o.name}</option>`).join('');
+      }
     }
 
-    // 載入課程下拉選單
     async function loadCourseSelect() {
       const res = await apiFetch('/api/courses');
-      if (!res.ok) return;
       const sel = document.getElementById('qr-course-select');
+      if (!res.ok) {
+        sel.innerHTML = `<option value="">課程載入失敗</option>`;
+        return;
+      }
       const courses = res.data.courses || [];
       if (courses.length === 0) {
-        sel.innerHTML = `<option value="">目前尚無課程，請先於下方建立課程</option>`;
+        sel.innerHTML = `<option value="">目前尚無課程，請先於上方建立課程</option>`;
         return;
       }
       sel.innerHTML = courses
@@ -230,7 +242,6 @@
         .join('');
     }
 
-    // 自動計算時數
     function updateDuration() {
       const s = document.getElementById('c-start').value;
       const e = document.getElementById('c-end').value;
@@ -243,7 +254,148 @@
     document.getElementById('c-start').addEventListener('change', updateDuration);
     document.getElementById('c-end').addEventListener('change', updateDuration);
 
-    // 建立課程
     document.getElementById('create-course-form').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const msgEl
+      const msgEl = document.getElementById('create-course-msg');
+      msgEl.className = 'msg';
+      msgEl.textContent = '建立中...';
+
+      const payload = {
+        course_name: document.getElementById('c-name').value.trim(),
+        instructor: document.getElementById('c-instructor').value.trim(),
+        course_date: document.getElementById('c-date').value,
+        location_code: document.getElementById('c-location').value,
+        start_time: document.getElementById('c-start').value,
+        end_time: document.getElementById('c-end').value,
+        duration_minutes: Number(document.getElementById('c-duration').value),
+        expected_count: Number(document.getElementById('c-expected').value),
+        train_code: document.getElementById('c-train').value,
+        credit_code: document.getElementById('c-credit').value,
+        allow_remote: document.getElementById('c-remote').checked,
+        need_checkout: document.getElementById('c-checkout').checked,
+        note: document.getElementById('c-note').value.trim()
+      };
+
+      const res = await apiFetch('/api/admin/courses', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+
+      if (!res.ok) {
+        msgEl.className = 'msg err';
+        msgEl.textContent = res.data.error || '建立失敗';
+        return;
+      }
+
+      msgEl.className = 'msg ok';
+      msgEl.textContent = `課程建立成功！（時數：${res.data.duration_minutes} 分鐘）`;
+      document.getElementById('c-name').value = '';
+      await loadCourseSelect();
+    });
+
+    document.getElementById('btn-gen-qr').addEventListener('click', async () => {
+      const sel = document.getElementById('qr-course-select');
+      const courseId = sel.value;
+      if (!courseId) return alert('請先選擇課程');
+
+      const ttl = Number(document.getElementById('qr-ttl').value) || 20;
+      const res = await apiFetch('/api/admin/qr/generate', {
+        method: 'POST',
+        body: JSON.stringify({ course_id: courseId, ttl_minutes: ttl })
+      });
+
+      if (!res.ok) return alert(res.data.error || '產生 QR Code 失敗');
+
+      const { token_id, expires_at } = res.data.qr;
+      const qrUrl = `${location.origin}/checkin.html?course_id=${encodeURIComponent(courseId)}&qr_token=${encodeURIComponent(token_id)}`;
+
+      document.getElementById('qr-result').classList.remove('hidden');
+      document.getElementById('qr-course-title').textContent = sel.options[sel.selectedIndex].text;
+      document.getElementById('qr-token-text').textContent = token_id;
+
+      const canvasEl = document.getElementById('qr-canvas');
+      canvasEl.innerHTML = '';
+      if (typeof QRCode !== 'undefined') {
+        new QRCode(canvasEl, { text: qrUrl, width: 220, height: 220 });
+      } else {
+        canvasEl.textContent = qrUrl;
+      }
+
+      if (countdownTimer) clearInterval(countdownTimer);
+      const expMs = new Date(expires_at).getTime();
+      const updateTimer = () => {
+        const leftSec = Math.max(0, Math.floor((expMs - Date.now()) / 1000));
+        const m = String(Math.floor(leftSec / 60)).padStart(2, '0');
+        const s = String(leftSec % 60).padStart(2, '0');
+        document.getElementById('qr-countdown').textContent =
+          leftSec > 0 ? `剩餘有效時間：${m}:${s}` : '此 QR Code 已過期，請重新產生';
+      };
+      updateTimer();
+      countdownTimer = setInterval(updateTimer, 1000);
+    });
+
+    async function loadPendingReviews() {
+      const listEl = document.getElementById('review-list');
+      const res = await apiFetch('/api/admin/remote-reviews');
+      if (!res.ok) {
+        listEl.innerHTML = `<p style="color:var(--danger);">載入失敗</p>`;
+        return;
+      }
+
+      const pending = res.data.pending || [];
+      if (pending.length === 0) {
+        listEl.innerHTML = `<p style="color:var(--muted);">目前沒有待覆核的遠距簽到紀錄</p>`;
+        return;
+      }
+
+      listEl.innerHTML = pending.map((r) => `
+        <div class="review-item">
+          <div>
+            <div style="font-weight:700;">${r.user_name}（${r.user_id}｜${r.department || '藥學部'}）</div>
+            <div style="font-size:0.9rem; margin:4px 0;">課程：${r.course_name}（${r.course_date} ${r.start_time}）</div>
+            <div style="font-size:0.85rem; color:var(--muted);">
+              距離亞東醫院約 <strong>${r.distance_meters ?? '-'}</strong> 公尺 ｜
+              <a href="https://www.google.com/maps?q=${r.lat},${r.lng}" target="_blank">查看定位地圖</a>
+            </div>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button class="btn btn-sm btn-success" data-decide="approved" data-id="${r.record_id}">核准</button>
+            <button class="btn btn-sm btn-danger" data-decide="rejected" data-id="${r.record_id}">駁回</button>
+          </div>
+        </div>
+      `).join('');
+
+      listEl.querySelectorAll('[data-decide]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const decision = btn.dataset.decide;
+          const record_id = btn.dataset.id;
+          const r = await apiFetch('/api/admin/remote-reviews/decide', {
+            method: 'POST',
+            body: JSON.stringify({ record_id, decision })
+          });
+          if (r.ok) loadPendingReviews();
+          else alert(r.data.error || '操作失敗');
+        });
+      });
+    }
+
+    document.getElementById('btn-refresh-reviews').addEventListener('click', loadPendingReviews);
+
+    document.getElementById('btn-test-teams').addEventListener('click', async () => {
+      const msgEl = document.getElementById('teams-msg');
+      msgEl.className = 'msg';
+      msgEl.textContent = '發送中...';
+      const res = await apiFetch('/api/admin/teams/test-notify', { method: 'POST' });
+      if (!res.ok) {
+        msgEl.className = 'msg err';
+        msgEl.textContent = res.data.error || '測試失敗';
+        return;
+      }
+      msgEl.className = 'msg ok';
+      msgEl.textContent = `執行結果：${JSON.stringify(res.data.result)}`;
+    });
+
+    init();
+  </script>
+</body>
+</html>
