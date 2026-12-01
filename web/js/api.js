@@ -1,5 +1,5 @@
 // 請將下方網址替換為你的 Cloudflare Worker 網址（結尾不要加 /）
-export const API_BASE = 'https://femh-course-api.pharm-tsd.workers.dev';
+export const API_BASE = 'https://femh-course-api.pharm-tsd.workers.dev'; 
 
 export function getToken() {
   return localStorage.getItem('femh_course_token') || '';
