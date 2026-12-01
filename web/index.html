@@ -19,12 +19,16 @@
     .btn-danger { background: var(--danger); }
     .hero-banner { width: 100%; max-height: 300px; object-fit: cover; border-radius: 10px; margin-bottom: 14px; border: 1px solid var(--border); }
     .notice-box { background: #f8fafc; border-left: 4px solid var(--primary); padding: 14px 16px; border-radius: 8px; white-space: pre-line; line-height: 1.65; }
-    .ann-card { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-top: 10px; background: #fff; }
-    .ann-meta { font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; display: flex; justify-content: space-between; align-items: center; }
+    .ann-card { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-top: 10px; background: #fff; display: flex; gap: 12px; align-items: flex-start; }
+    .ann-avatar { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; border: 1px solid var(--border); cursor: pointer; flex-shrink: 0; }
+    .ann-avatar-placeholder { width: 56px; height: 56px; border-radius: 50%; background: #eef2f7; color: var(--primary); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.85rem; flex-shrink: 0; }
+    .ann-meta { font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
     .ann-title { font-weight: 700; font-size: 1rem; margin-bottom: 4px; }
     .ann-body { font-size: 0.92rem; white-space: pre-line; line-height: 1.55; }
     .quick-links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
     .quick-link-btn { text-decoration: none; display: inline-block; }
+    .img-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.75); display: flex; align-items: center; justify-content: center; z-index: 99; padding: 16px; }
+    .img-modal img { max-width: 92vw; max-height: 86vh; border-radius: 12px; background: #fff; }
     .msg { margin-top: 10px; font-size: 0.9rem; font-weight: 600; }
     .msg.ok { color: var(--success); }
     .msg.err { color: var(--danger); }
@@ -105,6 +109,10 @@
               <input id="ann-title" type="text" required placeholder="例如：12 月臨床藥學會課程報名提醒" />
             </div>
             <div class="form-group">
+              <label for="ann-image">公告附圖（選填，上傳至 R2）</label>
+              <input id="ann-image" type="file" accept="image/*" />
+            </div>
+            <div class="form-group">
               <label for="ann-content">公告內容 *</label>
               <textarea id="ann-content" rows="3" required placeholder="請輸入公告詳細內容..."></textarea>
             </div>
@@ -120,11 +128,63 @@
     </section>
   </div>
 
+  <!-- 點擊大頭貼/圖片放大檢視 -->
+  <div id="ann-img-modal" class="img-modal hidden" onclick="this.classList.add('hidden')">
+    <img id="ann-img-modal-src" src="" alt="公告圖檔放大" />
+  </div>
+
   <script type="module">
     import { apiFetch, getUser, saveAuth, renderLayout, fileUrl } from './js/api.js';
 
     let currentR2Key = null;
     let isAdminUser = false;
+
+    async function uploadImageFile(file) {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await apiFetch('/api/admin/upload-image', {
+        method: 'POST',
+        body: fd
+      });
+      if (!res.ok) {
+        throw new Error(res.data.error || '圖片上傳失敗');
+      }
+      return res.data.key;
+    }
+
+    function renderAnnItem(a, showDelete = false) {
+      const imgSrc = a.image_r2_key ? fileUrl(a.image_r2_key) : '';
+      const avatarHtml = imgSrc
+        ? `<img src="${imgSrc}" alt="${a.title}" class="ann-avatar" data-ann-zoom="${imgSrc}" title="點選放大檢視" />`
+        : `<div class="ann-avatar-placeholder">公告</div>`;
+
+      const delBtn = showDelete
+        ? `<button type="button" class="btn btn-sm btn-danger" data-del-ann="${a.announcement_id}">刪除</button>`
+        : '';
+
+      return `
+        <div class="ann-card">
+          ${avatarHtml}
+          <div style="flex:1; min-width:0;">
+            <div class="ann-meta">
+              <span>🕒 ${a.created_at || ''}</span>
+              <span>${a.created_by_name || a.created_by || '藥學教育組'} ${delBtn}</span>
+            </div>
+            <div class="ann-title">${a.title}</div>
+            <div class="ann-body">${a.content}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    function bindZoomEvents() {
+      document.querySelectorAll('[data-ann-zoom]').forEach((img) => {
+        img.addEventListener('click', () => {
+          document.getElementById('ann-img-modal-src').src = img.dataset.annZoom;
+          document.getElementById('ann-img-modal').classList.remove('hidden');
+        });
+      });
+    }
 
     async function init() {
       const user = getUser();
@@ -173,31 +233,13 @@
 
       const pubEl = document.getElementById('public-announcement-list');
       pubEl.innerHTML = list.length
-        ? list.map((a) => `
-            <div class="ann-card">
-              <div class="ann-meta">
-                <span>🕒 ${a.created_at || ''}</span>
-                <span>發布者：${a.created_by_name || a.created_by || '藥學教育組'}</span>
-              </div>
-              <div class="ann-title">${a.title}</div>
-              <div class="ann-body">${a.content}</div>
-            </div>
-          `).join('')
+        ? list.map((a) => renderAnnItem(a, false)).join('')
         : `<p style="color:var(--muted); font-size:0.9rem;">目前尚無公告</p>`;
 
       if (isAdminUser) {
         const admEl = document.getElementById('admin-announcement-list');
         admEl.innerHTML = list.length
-          ? list.map((a) => `
-              <div class="ann-card">
-                <div class="ann-meta">
-                  <span>🕒 ${a.created_at || ''}</span>
-                  <button type="button" class="btn btn-sm btn-danger" data-del-ann="${a.announcement_id}">刪除</button>
-                </div>
-                <div class="ann-title">${a.title}</div>
-                <div class="ann-body">${a.content}</div>
-              </div>
-            `).join('')
+          ? list.map((a) => renderAnnItem(a, true)).join('')
           : `<p style="color:var(--muted); font-size:0.88rem;">尚無公告紀錄</p>`;
 
         admEl.querySelectorAll('[data-del-ann]').forEach((btn) => {
@@ -209,6 +251,8 @@
           });
         });
       }
+
+      bindZoomEvents();
     }
 
     document.getElementById('login-form').addEventListener('submit', async (e) => {
@@ -239,43 +283,37 @@
       msgEl.className = 'msg';
       msgEl.textContent = '儲存中...';
 
-      let uploadedKey = currentR2Key;
-      const fileInput = document.getElementById('edit-image');
-      if (fileInput.files && fileInput.files[0]) {
-        const fd = new FormData();
-        fd.append('file', fileInput.files[0]);
-        const upRes = await apiFetch('/api/admin/upload-image', {
+      try {
+        let uploadedKey = currentR2Key;
+        const fileInput = document.getElementById('edit-image');
+        if (fileInput.files && fileInput.files[0]) {
+          uploadedKey = await uploadImageFile(fileInput.files[0]);
+        }
+
+        const saveRes = await apiFetch('/api/admin/welcome', {
           method: 'POST',
-          body: fd
+          body: JSON.stringify({
+            hero_title: document.getElementById('edit-title').value.trim(),
+            hero_subtitle: document.getElementById('edit-subtitle').value.trim(),
+            announcement_text: document.getElementById('edit-notice').value,
+            banner_r2_key: uploadedKey
+          })
         });
-        if (!upRes.ok) {
+
+        if (!saveRes.ok) {
           msgEl.className = 'msg err';
-          msgEl.textContent = upRes.data.error || '圖片上傳失敗';
+          msgEl.textContent = saveRes.data.error || '儲存失敗';
           return;
         }
-        uploadedKey = upRes.data.key;
-      }
 
-      const saveRes = await apiFetch('/api/admin/welcome', {
-        method: 'POST',
-        body: JSON.stringify({
-          hero_title: document.getElementById('edit-title').value.trim(),
-          hero_subtitle: document.getElementById('edit-subtitle').value.trim(),
-          announcement_text: document.getElementById('edit-notice').value,
-          banner_r2_key: uploadedKey
-        })
-      });
-
-      if (!saveRes.ok) {
+        msgEl.className = 'msg ok';
+        msgEl.textContent = '首頁公告與圖片已更新！';
+        fileInput.value = '';
+        await loadWelcome();
+      } catch (err) {
         msgEl.className = 'msg err';
-        msgEl.textContent = saveRes.data.error || '儲存失敗';
-        return;
+        msgEl.textContent = err.message || '儲存失敗';
       }
-
-      msgEl.className = 'msg ok';
-      msgEl.textContent = '首頁公告與圖片已更新！';
-      fileInput.value = '';
-      await loadWelcome();
     });
 
     document.getElementById('post-announcement-form').addEventListener('submit', async (e) => {
@@ -284,25 +322,38 @@
       msgEl.className = 'msg';
       msgEl.textContent = '發布中...';
 
-      const res = await apiFetch('/api/admin/announcements', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: document.getElementById('ann-title').value.trim(),
-          content: document.getElementById('ann-content').value.trim()
-        })
-      });
+      try {
+        let imageKey = '';
+        const imgInput = document.getElementById('ann-image');
+        if (imgInput.files && imgInput.files[0]) {
+          imageKey = await uploadImageFile(imgInput.files[0]);
+        }
 
-      if (!res.ok) {
+        const res = await apiFetch('/api/admin/announcements', {
+          method: 'POST',
+          body: JSON.stringify({
+            title: document.getElementById('ann-title').value.trim(),
+            content: document.getElementById('ann-content').value.trim(),
+            image_r2_key: imageKey
+          })
+        });
+
+        if (!res.ok) {
+          msgEl.className = 'msg err';
+          msgEl.textContent = res.data.error || '發布失敗';
+          return;
+        }
+
+        msgEl.className = 'msg ok';
+        msgEl.textContent = '公告已發布！';
+        document.getElementById('ann-title').value = '';
+        document.getElementById('ann-content').value = '';
+        imgInput.value = '';
+        await loadAnnouncements();
+      } catch (err) {
         msgEl.className = 'msg err';
-        msgEl.textContent = res.data.error || '發布失敗';
-        return;
+        msgEl.textContent = err.message || '發布失敗';
       }
-
-      msgEl.className = 'msg ok';
-      msgEl.textContent = '公告已發布！';
-      document.getElementById('ann-title').value = '';
-      document.getElementById('ann-content').value = '';
-      await loadAnnouncements();
     });
 
     init();
