@@ -5,16 +5,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>亞東醫院藥學部｜課程簽到與學習歷程系統</title>
   <style>
-    .wrap { max-width: 960px; margin: 0 auto; }
+    .wrap { max-width: 1120px; margin: 0 auto; }
     .login-card { max-width: 400px; margin: 48px auto; background: var(--card); border-radius: 12px; padding: 24px; box-shadow: 0 2px 10px rgba(0,0,0,0.06); }
     .card { background: var(--card); border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 18px; }
+    .admin-split { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; }
+    @media (max-width: 900px) { .admin-split { grid-template-columns: 1fr; } }
     .form-group { margin-bottom: 14px; }
     label { display: block; font-size: 0.9rem; font-weight: 600; margin-bottom: 6px; }
     input, textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.95rem; font-family: inherit; }
     .btn { background: var(--primary); color: #fff; border: none; padding: 10px 16px; border-radius: 8px; font-size: 0.95rem; font-weight: 600; cursor: pointer; }
     .btn:hover { background: var(--primary-dark); }
+    .btn-sm { padding: 5px 10px; font-size: 0.82rem; }
+    .btn-danger { background: var(--danger); }
     .hero-banner { width: 100%; max-height: 300px; object-fit: cover; border-radius: 10px; margin-bottom: 14px; border: 1px solid var(--border); }
     .notice-box { background: #f8fafc; border-left: 4px solid var(--primary); padding: 14px 16px; border-radius: 8px; white-space: pre-line; line-height: 1.65; }
+    .ann-card { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-top: 10px; background: #fff; }
+    .ann-meta { font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; display: flex; justify-content: space-between; align-items: center; }
+    .ann-title { font-weight: 700; font-size: 1rem; margin-bottom: 4px; }
+    .ann-body { font-size: 0.92rem; white-space: pre-line; line-height: 1.55; }
     .quick-links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
     .quick-link-btn { text-decoration: none; display: inline-block; }
     .msg { margin-top: 10px; font-size: 0.9rem; font-weight: 600; }
@@ -50,8 +58,11 @@
         <h2 id="hero-title" style="margin:0 0 6px;">亞東醫院藥學部｜課程簽到與學習歷程系統</h2>
         <div id="hero-subtitle" style="color:var(--muted); margin-bottom:14px;"></div>
 
-        <h3 style="margin:14px 0 8px; font-size:1.05rem;">📢 公告與簽到注意事項</h3>
+        <h3 style="margin:14px 0 8px; font-size:1.05rem;">📢 重要簽到注意事項</h3>
         <div id="announcement-text" class="notice-box">載入中...</div>
+
+        <h3 style="margin:18px 0 6px; font-size:1.05rem;">📰 最新公告清單（依時間排序）</h3>
+        <div id="public-announcement-list">載入中...</div>
 
         <div class="quick-links">
           <a href="courses.html" class="btn quick-link-btn">📅 查看課程與行事曆</a>
@@ -60,29 +71,51 @@
         </div>
       </div>
 
-      <!-- 教育組/管理者：首頁公告與圖片編輯 -->
-      <div id="welcome-editor" class="card hidden">
-        <h3 style="margin-top:0;">🛠️ 教育組：編輯歡迎首頁圖片與公告</h3>
-        <form id="welcome-form">
-          <div class="form-group">
-            <label for="edit-title">主標題</label>
-            <input id="edit-title" type="text" />
-          </div>
-          <div class="form-group">
-            <label for="edit-subtitle">副標題</label>
-            <input id="edit-subtitle" type="text" />
-          </div>
-          <div class="form-group">
-            <label for="edit-image">上傳歡迎橫幅圖片（儲存至 R2）</label>
-            <input id="edit-image" type="file" accept="image/*" />
-          </div>
-          <div class="form-group">
-            <label for="edit-notice">公告與注意事項內容</label>
-            <textarea id="edit-notice" rows="5"></textarea>
-          </div>
-          <button type="submit" class="btn">儲存首頁公告與圖片</button>
-          <div id="welcome-msg" class="msg"></div>
-        </form>
+      <!-- 維護者/教育組左右分欄：左編輯首頁圖文，右發布公告與時間序清單 -->
+      <div id="welcome-editor" class="admin-split hidden">
+        <div class="card" style="margin-bottom:0;">
+          <h3 style="margin-top:0;">🛠️ 教育組：編輯歡迎首頁圖片與公告</h3>
+          <form id="welcome-form">
+            <div class="form-group">
+              <label for="edit-title">主標題</label>
+              <input id="edit-title" type="text" />
+            </div>
+            <div class="form-group">
+              <label for="edit-subtitle">副標題</label>
+              <input id="edit-subtitle" type="text" />
+            </div>
+            <div class="form-group">
+              <label for="edit-image">上傳歡迎橫幅圖片（儲存至 R2）</label>
+              <input id="edit-image" type="file" accept="image/*" />
+            </div>
+            <div class="form-group">
+              <label for="edit-notice">首頁注意事項內容</label>
+              <textarea id="edit-notice" rows="5"></textarea>
+            </div>
+            <button type="submit" class="btn">儲存首頁公告與圖片</button>
+            <div id="welcome-msg" class="msg"></div>
+          </form>
+        </div>
+
+        <div class="card" style="margin-bottom:0;">
+          <h3 style="margin-top:0;">📣 發布新公告與時間序公告清單</h3>
+          <form id="post-announcement-form">
+            <div class="form-group">
+              <label for="ann-title">公告標題 *</label>
+              <input id="ann-title" type="text" required placeholder="例如：12 月臨床藥學會課程報名提醒" />
+            </div>
+            <div class="form-group">
+              <label for="ann-content">公告內容 *</label>
+              <textarea id="ann-content" rows="3" required placeholder="請輸入公告詳細內容..."></textarea>
+            </div>
+            <button type="submit" class="btn">發布公告</button>
+            <div id="ann-msg" class="msg"></div>
+          </form>
+
+          <hr style="border:none; border-top:1px solid var(--border); margin:16px 0;" />
+          <div style="font-weight:700; font-size:0.95rem; margin-bottom:6px;">時間序公告管理</div>
+          <div id="admin-announcement-list">載入中...</div>
+        </div>
       </div>
     </section>
   </div>
@@ -91,6 +124,7 @@
     import { apiFetch, getUser, saveAuth, renderLayout, fileUrl } from './js/api.js';
 
     let currentR2Key = null;
+    let isAdminUser = false;
 
     async function init() {
       const user = getUser();
@@ -101,12 +135,13 @@
         return;
       }
 
+      isAdminUser = Boolean(user.is_edu_admin);
       document.getElementById('home-section').classList.remove('hidden');
-      if (user.is_edu_admin) {
+      if (isAdminUser) {
         document.getElementById('welcome-editor').classList.remove('hidden');
       }
 
-      await loadWelcome();
+      await Promise.all([loadWelcome(), loadAnnouncements()]);
     }
 
     async function loadWelcome() {
@@ -130,6 +165,50 @@
       document.getElementById('edit-title').value = w.hero_title || '';
       document.getElementById('edit-subtitle').value = w.hero_subtitle || '';
       document.getElementById('edit-notice').value = w.announcement_text || '';
+    }
+
+    async function loadAnnouncements() {
+      const res = await apiFetch('/api/announcements');
+      const list = res.ok ? (res.data.announcements || []) : [];
+
+      const pubEl = document.getElementById('public-announcement-list');
+      pubEl.innerHTML = list.length
+        ? list.map((a) => `
+            <div class="ann-card">
+              <div class="ann-meta">
+                <span>🕒 ${a.created_at || ''}</span>
+                <span>發布者：${a.created_by_name || a.created_by || '藥學教育組'}</span>
+              </div>
+              <div class="ann-title">${a.title}</div>
+              <div class="ann-body">${a.content}</div>
+            </div>
+          `).join('')
+        : `<p style="color:var(--muted); font-size:0.9rem;">目前尚無公告</p>`;
+
+      if (isAdminUser) {
+        const admEl = document.getElementById('admin-announcement-list');
+        admEl.innerHTML = list.length
+          ? list.map((a) => `
+              <div class="ann-card">
+                <div class="ann-meta">
+                  <span>🕒 ${a.created_at || ''}</span>
+                  <button type="button" class="btn btn-sm btn-danger" data-del-ann="${a.announcement_id}">刪除</button>
+                </div>
+                <div class="ann-title">${a.title}</div>
+                <div class="ann-body">${a.content}</div>
+              </div>
+            `).join('')
+          : `<p style="color:var(--muted); font-size:0.88rem;">尚無公告紀錄</p>`;
+
+        admEl.querySelectorAll('[data-del-ann]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const delRes = await apiFetch(`/api/admin/announcements/${encodeURIComponent(btn.dataset.delAnn)}`, {
+              method: 'DELETE'
+            });
+            if (delRes.ok) await loadAnnouncements();
+          });
+        });
+      }
     }
 
     document.getElementById('login-form').addEventListener('submit', async (e) => {
@@ -197,6 +276,33 @@
       msgEl.textContent = '首頁公告與圖片已更新！';
       fileInput.value = '';
       await loadWelcome();
+    });
+
+    document.getElementById('post-announcement-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msgEl = document.getElementById('ann-msg');
+      msgEl.className = 'msg';
+      msgEl.textContent = '發布中...';
+
+      const res = await apiFetch('/api/admin/announcements', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: document.getElementById('ann-title').value.trim(),
+          content: document.getElementById('ann-content').value.trim()
+        })
+      });
+
+      if (!res.ok) {
+        msgEl.className = 'msg err';
+        msgEl.textContent = res.data.error || '發布失敗';
+        return;
+      }
+
+      msgEl.className = 'msg ok';
+      msgEl.textContent = '公告已發布！';
+      document.getElementById('ann-title').value = '';
+      document.getElementById('ann-content').value = '';
+      await loadAnnouncements();
     });
 
     init();
