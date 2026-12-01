@@ -236,60 +236,59 @@
         <div id="meta-list-area" class="table-scroll" style="margin-top:12px;">載入中...</div>
       </section>
 
-    <!-- 4. 員工清單與藥師權限 -->
-    <section id="panel-users" class="card hidden">
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
-        <h2 style="margin:0; border:none; padding:0;">員工清單與藥師權限維護（不顯示密碼・支援重設為工號）</h2>
-        <button type="button" id="btn-new-user" class="btn btn-sm btn-success">➕ 新增人員</button>
-      </div>
-    
-      <div class="grid-2" style="align-items:end;">
-        <div class="form-group">
-          <label for="u-search">搜尋員工編號 / 姓名 / 單位 / 職稱 / Email</label>
-          <input id="u-search" type="text" placeholder="輸入關鍵字..." />
+      <!-- 4. 員工清單與藥師權限 -->
+      <section id="panel-users" class="card hidden">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+          <h2 style="margin:0; border:none; padding:0;">員工清單與藥師權限維護（不顯示密碼・支援重設為工號）</h2>
+          <button type="button" id="btn-new-user" class="btn btn-sm btn-success">➕ 新增人員</button>
         </div>
-        <div class="form-group">
-          <label for="u-status-filter">在職狀態</label>
-          <select id="u-status-filter">
-            <option value="ALL">全部狀態</option>
-            <option value="在職" selected>在職</option>
-            <option value="離職">離職</option>
-          </select>
-        </div>
-        <div class="form-group" style="display:flex; gap:8px; align-items:center;">
-          <button type="button" id="btn-refresh-users" class="btn btn-sm btn-secondary">重新整理</button>
-          <span style="font-size:0.86rem; color:var(--muted);">顯示：<strong id="u-count-display">0</strong> 筆</span>
-        </div>
-      </div>
-    
-      <form id="user-edit-form" style="background:#f8fafc; padding:14px; border-radius:10px; margin-bottom:14px;">
-        <div style="font-size:0.85rem; font-weight:700; color:var(--primary-dark); margin-bottom:10px;" id="uf-mode-badge">模式：新增人員</div>
-        <div class="grid-2">
-          <div class="form-group"><label for="uf-id">員工編號 *</label><input id="uf-id" type="text" required placeholder="例如：31519" /></div>
-          <div class="form-group"><label for="uf-name">姓名 *</label><input id="uf-name" type="text" required /></div>
-          <div class="form-group"><label for="uf-status">在職狀態</label><select id="uf-status"></select></div>
-          <div class="form-group"><label for="uf-dept">所屬單位</label><select id="uf-dept"></select></div>
-          <div class="form-group"><label for="uf-mgmt">藥師職稱</label><select id="uf-mgmt"></select></div>
-          <div class="form-group"><label for="uf-level">資訊層級</label><select id="uf-level"></select></div>
-          <div class="form-group"><label for="uf-student">學員身分</label><select id="uf-student"></select></div>
-          <div class="form-group"><label for="uf-teacher">教師身分</label><select id="uf-teacher"></select></div>
-          <div class="form-group"><label for="uf-admin">教育組/管理權限</label><select id="uf-admin"><option value="否">否</option><option value="是">是</option></select></div>
+      
+        <div class="grid-2" style="align-items:end;">
           <div class="form-group">
-            <label for="uf-email">Email（依員工編號自動產生，不可修改）</label>
-            <input id="uf-email" type="email" readonly style="background:#f1f5f9; color:var(--muted); cursor:not-allowed;" />
+            <label for="u-search">搜尋員工編號 / 姓名 / 單位 / 職稱 / Email</label>
+            <input id="u-search" type="text" placeholder="輸入關鍵字..." />
           </div>
-          <div class="form-group"><label for="uf-join">到職日</label><input id="uf-join" type="date" /></div>
-          <div class="form-group"><label for="uf-leave">離職日</label><input id="uf-leave" type="date" /></div>
+          <div class="form-group">
+            <label for="u-status-filter">在職狀態</label>
+            <select id="u-status-filter">
+              <option value="ALL">全部狀態</option>
+              <option value="在職" selected>在職</option>
+              <option value="離職">離職</option>
+            </select>
+          </div>
+          <div class="form-group" style="display:flex; gap:8px; align-items:center;">
+            <button type="button" id="btn-refresh-users" class="btn btn-sm btn-secondary">重新整理</button>
+            <span style="font-size:0.86rem; color:var(--muted);">顯示：<strong id="u-count-display">0</strong> 筆</span>
+          </div>
         </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button type="submit" class="btn btn-sm">儲存人員資料與權限</button>
-          <button type="button" id="btn-new-user" class="btn btn-sm btn-secondary" style="display:none;"></button>
-        </div>
-        <div id="uf-msg" class="msg"></div>
-      </form>
-    
-      <div id="users-table-wrap" class="table-scroll">載入中...</div>
-    </section>
+      
+        <form id="user-edit-form" style="background:#f8fafc; padding:14px; border-radius:10px; margin-bottom:14px;">
+          <div style="font-size:0.85rem; font-weight:700; color:var(--primary-dark); margin-bottom:10px;" id="uf-mode-badge">模式：新增人員</div>
+          <div class="grid-2">
+            <div class="form-group"><label for="uf-id">員工編號 *</label><input id="uf-id" type="text" required placeholder="例如：31519" /></div>
+            <div class="form-group"><label for="uf-name">姓名 *</label><input id="uf-name" type="text" required /></div>
+            <div class="form-group"><label for="uf-status">在職狀態</label><select id="uf-status"></select></div>
+            <div class="form-group"><label for="uf-dept">所屬單位</label><select id="uf-dept"></select></div>
+            <div class="form-group"><label for="uf-mgmt">藥師職稱</label><select id="uf-mgmt"></select></div>
+            <div class="form-group"><label for="uf-level">資訊層級</label><select id="uf-level"></select></div>
+            <div class="form-group"><label for="uf-student">學員身分</label><select id="uf-student"></select></div>
+            <div class="form-group"><label for="uf-teacher">教師身分</label><select id="uf-teacher"></select></div>
+            <div class="form-group">
+              <label for="uf-email">Email</label>
+              <input id="uf-email" type="email" readonly style="background:#f1f5f9; color:var(--muted); cursor:not-allowed;" />
+            </div>
+            <div class="form-group"><label for="uf-join">到職日</label><input id="uf-join" type="date" /></div>
+            <div class="form-group"><label for="uf-leave">離職日</label><input id="uf-leave" type="date" /></div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="submit" class="btn btn-sm">儲存人員資料與權限</button>
+            <button type="button" id="btn-new-user" class="btn btn-sm btn-secondary" style="display:none;"></button>
+          </div>
+          <div id="uf-msg" class="msg"></div>
+        </form>
+      
+        <div id="users-table-wrap" class="table-scroll">載入中...</div>
+      </section>
 
       <!-- 5. 報表匯出與他人護照/證明 -->
       <section id="panel-passport" class="card hidden">
