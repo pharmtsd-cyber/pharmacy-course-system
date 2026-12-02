@@ -66,6 +66,7 @@
           <button type="button" class="sub-tab" data-meta-tab="info_level">🔐 資訊層級</button>
           <button type="button" class="sub-tab" data-meta-tab="student_role">🎓 學員身分</button>
           <button type="button" class="sub-tab" data-meta-tab="teacher_role">👨‍🏫 教師身分</button>
+          <button type="button" class="sub-tab" data-meta-tab="prof_level">🏅 專業能力</button>
         </div>
 
         <div id="meta-location-box">
@@ -110,6 +111,7 @@
             <div class="form-group"><label for="uf-dept">所屬單位</label><select id="uf-dept"></select></div>
             <div class="form-group"><label for="uf-mgmt">藥師職稱</label><select id="uf-mgmt"></select></div>
             <div class="form-group"><label for="uf-level">資訊層級</label><select id="uf-level"></select></div>
+            <div class="form-group"><label for="uf-prof">專業能力</label><select id="uf-prof"></select></div>
             <div class="form-group"><label for="uf-student">學員身分</label><select id="uf-student"></select></div>
             <div class="form-group"><label for="uf-teacher">教師身分</label><select id="uf-teacher"></select></div>
             <div class="form-group">
@@ -202,6 +204,7 @@
       fill('uf-dept', 'staff_dept', ['藥學教育組', '門診藥局', '住院藥局']);
       fill('uf-mgmt', 'mgmt_role', ['一般藥師', '組長', '總藥師', '主任']);
       fill('uf-level', 'info_level', ['A', 'B', 'C']);
+      fill('uf-prof', 'prof_level', ['P0', 'P1', 'P2', 'P3', 'P4']);
       fill('uf-student', 'student_role', ['不適用', 'PGY', '實習生']);
       fill('uf-teacher', 'teacher_role', ['非教師', '臨床教師', '指導藥師']);
     }
@@ -365,7 +368,7 @@
           <thead>
             <tr>
               <th>員工編號</th><th>姓名</th><th>狀態</th><th>單位</th><th>藥師職稱</th>
-              <th>資訊層級</th><th>學員 / 教師</th><th>到職/離職</th><th>Email</th><th>更新時間</th><th>操作</th>
+              <th>資訊層級</th><th>專業能力</th><th>學員 / 教師</th><th>到職/離職</th><th>Email</th><th>更新時間</th><th>操作</th>
             </tr>
           </thead>
           <tbody>
@@ -377,6 +380,7 @@
                 <td>${u.department || '-'}</td>
                 <td>${u.mgmt_role || '-'}</td>
                 <td>${u.info_level || 'C'}</td>
+                <td>${u.prof_level || 'P0'}</td>
                 <td>${u.student_role || '不適用'} / ${u.teacher_role || '非教師'}</td>
                 <td>${u.join_date || '-'} / ${u.leave_date || '-'}</td>
                 <td>${u.email || `femh${String(u.user_id || '').toLowerCase()}@femh.org.tw`}</td>
@@ -405,6 +409,7 @@
           if (u.department) document.getElementById('uf-dept').value = u.department;
           if (u.mgmt_role) document.getElementById('uf-mgmt').value = u.mgmt_role;
           if (u.info_level) document.getElementById('uf-level').value = u.info_level;
+          document.getElementById('uf-prof').value = u.prof_level || 'P0';
           if (u.student_role) document.getElementById('uf-student').value = u.student_role;
           if (u.teacher_role) document.getElementById('uf-teacher').value = u.teacher_role;
           document.getElementById('uf-join').value = u.join_date || '';
@@ -567,7 +572,6 @@
             department: document.getElementById('uf-dept').value,
             mgmt_role: document.getElementById('uf-mgmt').value,
             info_level: document.getElementById('uf-level').value,
-            student_role: document.getElementById('uf-student').value,
             teacher_role: document.getElementById('uf-teacher').value,
             is_admin: '否',
             email: `femh${uid.toLowerCase()}@femh.org.tw`,
