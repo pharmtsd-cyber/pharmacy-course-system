@@ -306,14 +306,43 @@ export async function initCourseAdmin() {
 
   document.getElementById('btn-delete-course').addEventListener('click', async () => {
     if (!selectedCourseId) return;
-    if (!confirm('確定要刪除此課程及相關簽到紀錄嗎？此動作無法復原。')) return;
-    const res = await apiFetch(`/api/admin/courses/${encodeURIComponent(selectedCourseId)}`, { method: 'DELETE' });
-    if (res.ok) {
-      selectedCourseId = null;
-      document.getElementById('right-active').classList.add('hidden');
-      document.getElementById('right-empty').classList.remove('hidden');
-      await loadCourses(document.getElementById('filter-month').value);
+  
+    const targetCourse = allCourses.find((item) => item.course_id === selectedCourseId);
+    const cName = targetCourse?.course_name || selectedCourseId;
+    const cDate = targetCourse?.course_date || '';
+  
+    const warnMsg = [
+      `⚠️ 嚴重警告：即將永久刪除課程！`,
+      `課程名稱：${cName}${cDate ? `（${cDate}）` : ''}`,
+      ``,
+      `此操作將會「連同本課程的所有簽到紀錄、現場 QR 驗證碼與人員追蹤紀錄」一併刪除，且刪除後無法復原！`,
+      ``,
+      `請再次確認是否要繼續刪除？`
+    ].join('\n');
+  
+    if (!confirm(warnMsg)) return;
+  
+    const msgEl = document.getElementById('edit-course-msg');
+    msgEl.className = 'msg';
+    msgEl.textContent = '正在刪除課程與相關簽到紀錄...';
+  
+    const res = await apiFetch(`/api/admin/courses/${encodeURIComponent(selectedCourseId)}`, {
+      method: 'DELETE'
+    });
+  
+    if (!res.ok) {
+      msgEl.className = 'msg err';
+      msgEl.textContent = res.data.error || '刪除失敗';
+      return;
     }
+  
+    const delCount = res.data.deleted_records_count ?? 0;
+    selectedCourseId = null;
+    document.getElementById('right-active').classList.add('hidden');
+    document.getElementById('right-empty').classList.remove('hidden');
+  
+    await loadCourses(document.getElementById('filter-month').value);
+    alert(`已刪除課程「${res.data.course_name || cName}」，並連同移除 ${delCount} 筆簽到紀錄。`);
   });
 
   document.getElementById('btn-gen-qr').addEventListener('click', async () => {
