@@ -4,14 +4,17 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>達成率統計｜亞東醫院藥學部</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <style>
-    .wrap { max-width: 1140px; margin: 0 auto; }
-    .card { background: var(--card); border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 18px; }
+    .wrap { max-width: 1180px; margin: 0 auto; }
+    .card { background: var(--card); border-radius: 12px; padding: 18px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 16px; }
     h2 { margin: 0 0 12px; font-size: 1.15rem; border-bottom: 2px solid var(--bg); padding-bottom: 8px; }
     .mode-switch { display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
-    .mode-btn { padding: 8px 16px; border-radius: 8px; border: 1px solid var(--border); background: #fff; cursor: pointer; font-weight: 700; }
+    .mode-btn { padding: 9px 16px; border-radius: 8px; border: 1px solid var(--border); background: #fff; cursor: pointer; font-weight: 700; font-size: 0.92rem; }
     .mode-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
-    .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
+    .filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .filter-group { display: flex; align-items: center; gap: 6px; }
+    .action-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     input, select { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.92rem; background: #fff; }
     .btn { background: var(--primary); color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-size: 0.9rem; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-block; }
     .btn:hover { background: var(--primary-dark); }
@@ -25,15 +28,27 @@
     .kpi-sub { font-size: 0.85rem; }
     .progress-wrap { width: 100%; height: 9px; background: #e5e7eb; border-radius: 999px; overflow: hidden; margin-top: 8px; }
     .progress-bar { height: 100%; background: var(--success); }
+    .charts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .chart-box { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 14px; max-height: 360px; display: flex; justify-content: center; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
     .table-scroll { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; margin-top: 8px; min-width: 560px; }
-    th, td { border-bottom: 1px solid var(--border); padding: 9px 10px; text-align: left; font-size: 0.88rem; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; min-width: 520px; }
+    th, td { border-bottom: 1px solid var(--border); padding: 9px 10px; text-align: left; font-size: 0.86rem; white-space: nowrap; }
     th { background: #f8fafc; color: var(--muted); font-weight: 700; }
     .tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 700; }
     .tag-done { background: #dcfce7; color: #166534; }
     .tag-todo { background: #f1f5f9; color: #475569; }
     .tag-pend { background: #fef3c7; color: #92400e; }
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 100; display: flex; align-items: center; justify-content: center; padding: 16px; }
+    .modal-card { background: #fff; border-radius: 12px; max-width: 920px; width: 100%; max-height: 86vh; overflow-y: auto; padding: 20px; }
     .hidden { display: none !important; }
+    @media (max-width: 768px) {
+      .charts-grid, .grid-2 { grid-template-columns: 1fr; }
+      .mode-switch .mode-btn { flex: 1; text-align: center; }
+      .filter-bar { flex-direction: column; align-items: stretch; }
+      .filter-group { justify-content: space-between; }
+      .action-bar .btn { flex: 1; text-align: center; }
+    }
     @media print {
       .sidebar, .mobile-topbar, .subpage-bar, .no-print { display: none !important; }
       .main-area { padding: 0 !important; }
@@ -52,38 +67,42 @@
       <section class="card no-print">
         <div class="mode-switch">
           <button type="button" id="tab-personal" class="mode-btn active">👤 個人學習成果與護照</button>
-          <button type="button" id="tab-dept" class="mode-btn hidden">🏥 藥學部全課程全人數統計（教育組）</button>
+          <button type="button" id="tab-dept" class="mode-btn hidden">🏥 藥學部全統計（教育組）</button>
         </div>
 
-        <div class="toolbar">
-          <label for="year-input" style="font-weight:600; font-size:0.9rem;">年度：</label>
-          <input id="year-input" type="text" value="2026" style="width:90px;" />
-          <label for="start-month" style="font-weight:600; font-size:0.9rem;">月份區間：</label>
-          <select id="start-month">
-            <option value="01" selected>1月</option><option value="02">2月</option><option value="03">3月</option>
-            <option value="04">4月</option><option value="05">5月</option><option value="06">6月</option>
-            <option value="07">7月</option><option value="08">8月</option><option value="09">9月</option>
-            <option value="10">10月</option><option value="11">11月</option><option value="12">12月</option>
-          </select>
-          <span>～</span>
-          <select id="end-month">
-            <option value="01">1月</option><option value="02">2月</option><option value="03">3月</option>
-            <option value="04">4月</option><option value="05">5月</option><option value="06">6月</option>
-            <option value="07">7月</option><option value="08">8月</option><option value="09">9月</option>
-            <option value="10">10月</option><option value="11">11月</option><option value="12" selected>12月</option>
-          </select>
-          <button type="button" id="btn-query" class="btn">查詢</button>
+        <div class="filter-bar">
+          <div class="filter-group">
+            <label for="year-input" style="font-weight:600; font-size:0.9rem;">年度：</label>
+            <input id="year-input" type="text" value="2026" style="width:88px;" />
+          </div>
+          <div class="filter-group">
+            <label for="start-month" style="font-weight:600; font-size:0.9rem;">月份區間：</label>
+            <select id="start-month">
+              <option value="01" selected>1月</option><option value="02">2月</option><option value="03">3月</option>
+              <option value="04">4月</option><option value="05">5月</option><option value="06">6月</option>
+              <option value="07">7月</option><option value="08">8月</option><option value="09">9月</option>
+              <option value="10">10月</option><option value="11">11月</option><option value="12">12月</option>
+            </select>
+            <span>～</span>
+            <select id="end-month">
+              <option value="01">1月</option><option value="02">2月</option><option value="03">3月</option>
+              <option value="04">4月</option><option value="05">5月</option><option value="06">6月</option>
+              <option value="07">7月</option><option value="08">8月</option><option value="09">9月</option>
+              <option value="10">10月</option><option value="11">11月</option><option value="12" selected>12月</option>
+            </select>
+          </div>
+          <button type="button" id="btn-query" class="btn">查詢統計</button>
         </div>
       </section>
 
-      <!-- 模式 A：個人視角（達成率統計 ➔ 各積點類別總表 ➔ 課程明細 + 我的學習護照/紀錄/證明） -->
+      <!-- 模式 A：個人視角 -->
       <div id="view-personal">
         <section class="card no-print">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
             <h2 id="personal-title" style="margin:0; border:none; padding:0;">個人達成率統計</h2>
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <button type="button" id="btn-dl-my-csv" class="btn btn-sm btn-success">⬇️ 下載我的上課紀錄 (Excel/CSV)</button>
-              <button type="button" id="btn-show-passport" class="btn btn-sm">📘 產生我的學習護照</button>
+            <div class="action-bar">
+              <button type="button" id="btn-dl-my-csv" class="btn btn-sm btn-success">⬇️ 下載上課紀錄 (Excel)</button>
+              <button type="button" id="btn-show-passport" class="btn btn-sm">📘 產生學習護照</button>
               <button type="button" id="btn-print" class="btn btn-sm btn-secondary">🖨️ 列印</button>
             </div>
           </div>
@@ -101,8 +120,8 @@
 
         <section class="card no-print">
           <h2>課程明細</h2>
-          <div class="toolbar">
-            <input id="p-search" type="text" placeholder="模糊搜尋課程名稱、講師..." style="min-width:210px;" />
+          <div class="filter-bar" style="margin-bottom:10px;">
+            <input id="p-search" type="text" placeholder="模糊搜尋課程名稱、講師..." style="flex:1; min-width:200px;" />
             <select id="p-status">
               <option value="ALL">全部狀態</option>
               <option value="attended">只看已上</option>
@@ -114,23 +133,43 @@
         </section>
       </div>
 
-      <!-- 模式 B：教育組藥學部全課程全人數統計 -->
+      <!-- 模式 B：藥學部全統計（教育組） -->
       <div id="view-dept" class="hidden">
         <section class="card">
-          <h2>藥學部全課程全人數統計（基準：在職總人數）</h2>
+          <h2>藥學部全課程全人數統計</h2>
           <div id="dept-kpi" class="kpi-grid">載入中...</div>
+          <div class="charts-grid" style="margin-top:16px;">
+            <div class="chart-box"><canvas id="dept-pie-chart"></canvas></div>
+            <div class="chart-box"><canvas id="dept-bar-chart"></canvas></div>
+          </div>
         </section>
 
         <section class="card">
-          <h2>各課程分類開課數與到課率</h2>
+          <h2>各課程分類開課數、到課率與分類內課程</h2>
           <div id="dept-cat-table" class="table-scroll">載入中...</div>
         </section>
 
         <section class="card">
-          <h2>各課程到課率明細</h2>
+          <h2>各課程到課率與應到 / 實到人員名單</h2>
           <div id="dept-course-table" class="table-scroll">載入中...</div>
         </section>
+
+        <section class="card">
+          <h2>區間內全部人員到課率排名與分類佔比</h2>
+          <div id="dept-ranking-table" class="table-scroll">載入中...</div>
+        </section>
       </div>
+    </div>
+  </div>
+
+  <!-- 明細彈窗 -->
+  <div id="dept-modal" class="modal-backdrop hidden" onclick="if(event.target===this)this.classList.add('hidden')">
+    <div class="modal-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px;">
+        <h3 id="dept-modal-title" style="margin:0;">明細</h3>
+        <button type="button" class="btn btn-sm btn-secondary" onclick="document.getElementById('dept-modal').classList.add('hidden')">關閉</button>
+      </div>
+      <div id="dept-modal-body" class="table-scroll"></div>
     </div>
   </div>
 
@@ -138,6 +177,7 @@
     import { apiFetch, getUser, getViewUser, renderLayout } from './js/api.js';
     import { downloadExcelCsv } from './js/export-utils.js';
     import { renderLearningPassportHtml } from './js/doc-renderer.js';
+    import { renderDeptStatsView } from './js/stats-dept.js';
 
     let realUser = null;
     let viewUser = null;
@@ -162,10 +202,11 @@
     }
 
     function getRangeParams() {
-      const year = document.getElementById('year-input').value.trim() || '2026';
-      const sm = document.getElementById('start-month').value;
-      const em = document.getElementById('end-month').value;
-      return { year, sm, em };
+      return {
+        year: document.getElementById('year-input').value.trim() || '2026',
+        sm: document.getElementById('start-month').value,
+        em: document.getElementById('end-month').value
+      };
     }
 
     async function loadPersonalStats() {
@@ -175,8 +216,7 @@
       );
       if (!res.ok) return;
       personalStats = res.data.stats;
-      document.getElementById('personal-title').textContent =
-        `個人達成率統計 — ${viewUser.name}（${viewUser.user_id}）`;
+      document.getElementById('personal-title').textContent = `個人達成率統計 — ${viewUser.name}（${viewUser.user_id}）`;
 
       const s = personalStats.summary;
       const cards = [
@@ -233,37 +273,8 @@
 
     async function loadDeptStats() {
       const { year, sm, em } = getRangeParams();
-      const res = await apiFetch(`/api/admin/courses-attendance-stats?year=${encodeURIComponent(year)}&start_month=${sm}&end_month=${em}`);
-      if (!res.ok) return;
-      const d = res.data;
-
-      document.getElementById('dept-kpi').innerHTML = `
-        <div class="kpi-box"><div class="kpi-title">藥學部在職總人數</div><div class="kpi-val">${d.active_headcount} 人</div><div class="kpi-sub">各課程應到人數基準</div></div>
-        <div class="kpi-box"><div class="kpi-title">區間總開課數</div><div class="kpi-val">${d.total_courses} 堂</div><div class="kpi-sub">${year}年 ${sm}月～${em}月</div></div>
-        <div class="kpi-box"><div class="kpi-title">總到課率</div><div class="kpi-val">${d.overall_rate_pct}%</div><div class="kpi-sub">實到 ${d.total_actual_attended} / 應到人次 ${d.total_expected_slots}</div></div>
-      `;
-
-      document.getElementById('dept-cat-table').innerHTML = `
-        <table>
-          <thead><tr><th>課程分類</th><th>開課數</th><th>實到人次</th><th>應到人次</th><th>分類到課率</th></tr></thead>
-          <tbody>
-            ${(d.by_category || []).map((c) => `
-              <tr><td><strong>${c.category_name}</strong></td><td>${c.course_count} 堂</td><td>${c.actual_total}</td><td>${c.expected_total}</td><td><strong>${c.rate_pct}%</strong></td></tr>
-            `).join('') || '<tr><td colspan="5">無資料</td></tr>'}
-          </tbody>
-        </table>
-      `;
-
-      document.getElementById('dept-course-table').innerHTML = `
-        <table>
-          <thead><tr><th>日期</th><th>課程名稱</th><th>分類</th><th>實到人數</th><th>應到人數（在職）</th><th>到課率</th></tr></thead>
-          <tbody>
-            ${(d.courses || []).map((c) => `
-              <tr><td>${c.course_date} ${c.start_time}</td><td><strong>${c.course_name}</strong></td><td>${c.category_name}</td><td>${c.actual_count}</td><td>${c.expected_count}</td><td><strong>${c.rate_pct}%</strong></td></tr>
-            `).join('') || '<tr><td colspan="6">無課程</td></tr>'}
-          </tbody>
-        </table>
-      `;
+      const res = await apiFetch(`/api/admin/dept-stats?year=${encodeURIComponent(year)}&start_month=${sm}&end_month=${em}`);
+      if (res.ok) renderDeptStatsView(res.data);
     }
 
     document.getElementById('tab-personal').addEventListener('click', () => {
@@ -290,21 +301,14 @@
     document.getElementById('btn-show-passport').addEventListener('click', () => {
       if (!personalStats) return;
       document.getElementById('passport-card').classList.remove('hidden');
-      document.getElementById('passport-box').innerHTML = renderLearningPassportHtml({
-        user: viewUser,
-        stats: personalStats
-      });
+      document.getElementById('passport-box').innerHTML = renderLearningPassportHtml({ user: viewUser, stats: personalStats });
     });
 
     document.getElementById('btn-dl-my-csv').addEventListener('click', async () => {
       const { year, sm, em } = getRangeParams();
       const res = await apiFetch(`/api/me/passport?year=${encodeURIComponent(year)}&start_month=${sm}&end_month=${em}`);
       if (res.ok) {
-        downloadExcelCsv(
-          `my_records_${realUser.user_id}.csv`,
-          res.data.records || [],
-          ['checkin_time', 'checkout_time', 'reviewed_at']
-        );
+        downloadExcelCsv(`my_records_${realUser.user_id}.csv`, res.data.records || [], ['checkin_time', 'checkout_time', 'reviewed_at']);
       }
     });
 
