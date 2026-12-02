@@ -157,6 +157,7 @@
     let activeMetaTab = 'locations';
     let editingOriginalCode = '';
     let userFormMode = 'create';
+    let editingOriginalLocCode = '';
 
     function getTodayStr() {
       const tw = new Date(Date.now() + 8 * 60 * 60 * 1000);
@@ -205,16 +206,59 @@
       fill('uf-teacher', 'teacher_role', ['非教師', '臨床教師', '指導藥師']);
     }
 
+    function resetLocationForm() {
+      editingOriginalLocCode = '';
+      document.getElementById('loc-code').value = '';
+      document.getElementById('loc-name').value = '';
+      document.getElementById('loc-code').readOnly = false;
+    }
+
     function renderMetaArea() {
       const area = document.getElementById('meta-list-area');
       if (activeMetaTab === 'locations') {
         const locs = metaData.locations || [];
         area.innerHTML = `
           <table>
-            <thead><tr><th>地點代碼</th><th>地點名稱</th></tr></thead>
-            <tbody>${locs.map((l) => `<tr><td><strong>${l.location_code}</strong></td><td>${l.location_name}</td></tr>`).join('') || '<tr><td colspan="2">尚無地點</td></tr>'}</tbody>
+            <thead><tr><th>地點代碼</th><th>地點名稱</th><th>操作</th></tr></thead>
+            <tbody>
+              ${locs.map((l) => `
+                <tr>
+                  <td><strong>${l.location_code}</strong></td>
+                  <td>${l.location_name}</td>
+                  <td>
+                    <button type="button" class="btn btn-sm" data-edit-loc="${l.location_code}">修改</button>
+                    <button type="button" class="btn btn-sm btn-danger" data-del-loc="${l.location_code}">刪除</button>
+                  </td>
+                </tr>
+              `).join('') || '<tr><td colspan="3">尚無地點</td></tr>'}
+            </tbody>
           </table>
         `;
+
+        area.querySelectorAll('[data-edit-loc]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const target = locs.find((x) => String(x.location_code) === btn.dataset.editLoc);
+            if (!target) return;
+            editingOriginalLocCode = target.location_code;
+            document.getElementById('loc-code').value = target.location_code;
+            document.getElementById('loc-name').value = target.location_name;
+            document.getElementById('loc-msg').textContent = `正在修改地點：${target.location_code}`;
+          });
+        });
+
+        area.querySelectorAll('[data-del-loc]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const code = btn.dataset.delLoc;
+            if (!confirm(`確定要刪除上課地點「${code}」嗎？`)) return;
+            const r = await apiFetch(`/api/admin/locations?location_code=${encodeURIComponent(code)}`, {
+              method: 'DELETE'
+            });
+            if (r.ok) {
+              if (editingOriginalLocCode === code) resetLocationForm();
+              await loadMeta();
+            }
+          });
+        });
         return;
       }
 
@@ -463,18 +507,32 @@
       document.getElementById('location-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const msgEl = document.getElementById('loc-msg');
+        const codeVal = document.getElementById('loc-code').value.trim();
+        const nameVal = document.getElementById('loc-name').value.trim();
+
+        const dupLoc = (metaData.locations || []).some(
+          (l) =>
+            String(l.location_code || '').toUpperCase() === codeVal.toUpperCase() &&
+            String(l.location_code) !== editingOriginalLocCode
+        );
+        if (dupLoc) {
+          msgEl.className = 'msg err';
+          msgEl.textContent = `地點代碼「${codeVal}」已存在，代碼不可重複`;
+          return;
+        }
+
         const res = await apiFetch('/api/admin/locations', {
           method: 'POST',
           body: JSON.stringify({
-            location_code: document.getElementById('loc-code').value.trim(),
-            location_name: document.getElementById('loc-name').value.trim()
+            location_code: codeVal,
+            location_name: nameVal,
+            original_code: editingOriginalLocCode
           })
         });
         msgEl.className = res.ok ? 'msg ok' : 'msg err';
-        msgEl.textContent = res.ok ? '地點已儲存' : (res.data.error || '儲存失敗');
+        msgEl.textContent = res.ok ? (editingOriginalLocCode ? '已修改地點' : '地點已儲存') : (res.data.error || '儲存失敗');
         if (res.ok) {
-          document.getElementById('loc-code').value = '';
-          document.getElementById('loc-name').value = '';
+          resetLocationForm();
           await loadMeta();
         }
       });
