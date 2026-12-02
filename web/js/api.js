@@ -1,11 +1,12 @@
 export const API_BASE = 'https://femh-course-api.femhpwise.com';
 
 const NAV_ITEMS = [
-  { key: 'home', label: '🏠 歡迎首頁', href: 'index.html', adminOnly: false },
-  { key: 'courses', label: '📅 課程與行事曆', href: 'courses.html', adminOnly: false },
-  { key: 'checkin', label: '✅ 課程簽到', href: 'checkin.html', adminOnly: false },
-  { key: 'stats', label: '📊 達成率統計', href: 'stats.html', adminOnly: false },
-  { key: 'admin', label: '🛠️ 教育組維護', href: 'admin-qr.html', adminOnly: true }
+  { key: 'home', label: '🏠 歡迎首頁', href: 'index.html', role: 'all' },
+  { key: 'courses', label: '📅 課程與行事曆', href: 'courses.html', role: 'all' },
+  { key: 'checkin', label: '✅ 課程簽到', href: 'checkin.html', role: 'all' },
+  { key: 'stats', label: '📊 達成率統計', href: 'stats.html', role: 'all' },
+  { key: 'admin', label: '🛠️ 教育組維護', href: 'admin-qr.html', role: 'edu' },
+  { key: 'sysadmin', label: '⚙️ 系統維護', href: 'system-admin.html', role: 'sys' }
 ];
 
 export function getToken() {
@@ -231,4 +232,15 @@ export async function renderLayout(activePage) {
       location.href = 'index.html';
     });
   });
+
+  const canAccessSysAdmin = Boolean(
+    realUser && (realUser.is_sys_admin || realUser.is_edu_admin || realUser.department === '藥學教育組')
+  );
+  
+  const allowedItems = NAV_ITEMS.filter((item) => {
+    if (item.role === 'edu') return Boolean(realUser && realUser.is_edu_admin);
+    if (item.role === 'sys') return canAccessSysAdmin;
+    return true;
+  });
+  
 }
