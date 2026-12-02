@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>系統維護｜亞東醫院藥學部</title>
+  <style>
+    .wrap { max-width: 1280px; margin: 0 auto; }
+    .card { background: var(--card); border-radius: 12px; padding: 18px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 18px; }
+    h2 { margin: 0 0 12px; font-size: 1.15rem; border-bottom: 2px solid var(--bg); padding-bottom: 8px; }
+    h3 { margin: 14px 0 8px; font-size: 1rem; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+    .form-group { margin-bottom: 12px; }
+    label { display: block; font-size: 0.86rem; font-weight: 600; margin-bottom: 4px; }
+    input, select { width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.92rem; font-family: inherit; background: #fff; }
+    .btn { background: var(--primary); color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-size: 0.9rem; font-weight: 600; cursor: pointer; }
+    .btn:hover { background: var(--primary-dark); }
+    .btn-sm { padding: 5px 10px; font-size: 0.82rem; }
+    .btn-success { background: var(--success); }
+    .btn-danger { background: var(--danger); }
+    .btn-secondary { background: #64748b; }
+    .sub-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+    .sub-tab { padding: 7px 14px; border-radius: 8px; border: 1px solid var(--border); background: #fff; cursor: pointer; font-weight: 600; font-size: 0.9rem; }
+    .sub-tab.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .table-scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    th, td { border-bottom: 1px solid var(--border); padding: 8px 10px; text-align: left; font-size: 0.86rem; white-space: nowrap; }
+    th { background: #f8fafc; color: var(--muted); }
+    .msg { margin-top: 8px; font-size: 0.9rem; font-weight: 600; }
+    .msg.ok { color: var(--success); }
+    .msg.err { color: var(--danger); }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div id="no-auth" class="card hidden">
+      <h2 style="color:var(--danger);">權限不足</h2>
+      <p>「系統維護」僅限單位為「藥學教育組」或「系統管理員（是）」使用。</p>
+      <a href="index.html" class="btn" style="text-decoration:none; display:inline-block;">返回首頁</a>
+    </div>
+
+    <div id="sys-wrap" class="hidden">
+      <div class="sub-tabs">
+        <button type="button" class="sub-tab active" data-sys-panel="panel-list-meta">📋 下拉式清單維護</button>
+        <button type="button" class="sub-tab" data-sys-panel="panel-pharmacist-auth">👥 藥師權限</button>
+      </div>
+
+      <!-- 分頁 1：下拉式清單維護 -->
+      <section id="panel-list-meta" class="card">
+        <h2>下拉式清單維護（依所屬資料庫分組・支援拖拉排序・代碼不可重複）</h2>
+
+        <div style="font-size:0.86rem; font-weight:700; color:var(--muted); margin-bottom:6px;">📘 課程資料庫（femh-course-db）參數</div>
+        <div class="sub-tabs" style="margin-bottom:10px;">
+          <button type="button" class="sub-tab active" data-meta-tab="locations">📍 上課地點</button>
+          <button type="button" class="sub-tab" data-meta-tab="course_category">🏷️ 課程分類</button>
+          <button type="button" class="sub-tab" data-meta-tab="train_code">📚 訓練類別</button>
+          <button type="button" class="sub-tab" data-meta-tab="credit_code">⭐ 積點代碼</button>
+        </div>
+
+        <div style="font-size:0.86rem; font-weight:700; color:var(--muted); margin-bottom:6px;">👥 人員資料庫（femh-users-db）對應下拉參數</div>
+        <div class="sub-tabs">
+          <button type="button" class="sub-tab" data-meta-tab="staff_status">🟢 在職狀態</button>
+          <button type="button" class="sub-tab" data-meta-tab="staff_dept">🏥 所屬單位</button>
+          <button type="button" class="sub-tab" data-meta-tab="mgmt_role">🪪 藥師職稱</button>
+          <button type="button" class="sub-tab" data-meta-tab="info_level">🔐 資訊層級</button>
+          <button type="button" class="sub-tab" data-meta-tab="student_role">🎓 學員身分</button>
+          <button type="button" class="sub-tab" data-meta-tab="teacher_role">👨‍🏫 教師身分</button>
+        </div>
+
+        <div id="meta-location-box">
+          <form id="location-form" class="grid-2" style="align-items:end;">
+            <div class="form-group"><label for="loc-code">地點代碼 *</label><input id="loc-code" type="text" required /></div>
+            <div class="form-group"><label for="loc-name">地點名稱 *</label><input id="loc-name" type="text" required /></div>
+            <div class="form-group"><button type="submit" class="btn btn-sm">儲存地點</button></div>
+          </form>
+          <div id="loc-msg" class="msg"></div>
+        </div>
+
+        <div id="meta-option-box" class="hidden">
+          <h3 id="opt-category-label">分類項目</h3>
+          <div id="opt-edit-mode-hint" style="font-size:0.84rem; font-weight:700; color:var(--primary-dark); margin-bottom:8px;">模式：新增項目</div>
+          <form id="option-form" class="grid-2" style="align-items:end;">
+            <div class="form-group"><label for="opt-code">代碼 *</label><input id="opt-code" type="text" required /></div>
+            <div class="form-group"><label for="opt-name">顯示名稱 *</label><input id="opt-name" type="text" required /></div>
+            <div class="form-group" style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="submit" id="btn-save-opt" class="btn btn-sm">新增項目</button>
+              <button type="button" id="btn-cancel-opt-edit" class="btn btn-sm btn-secondary hidden">取消修改</button>
+            </div>
+          </form>
+          <div id="opt-msg" class="msg"></div>
+        </div>
+
+        <div id="meta-list-area" class="table-scroll" style="margin-top:12px;">載入中...</div>
+      </section>
+
+      <!-- 分頁 2：藥師權限 -->
+      <section id="panel-pharmacist-auth" class="card hidden">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+          <h2 style="margin:0; border:none; padding:0;">藥師權限（不顯示密碼・支援重設為工號）</h2>
+          <button type="button" id="btn-new-user" class="btn btn-sm btn-success">➕ 新增人員</button>
+        </div>
+
+        <form id="user-edit-form" style="background:#f8fafc; padding:14px; border-radius:10px; margin-bottom:18px;">
+          <div style="font-size:0.85rem; font-weight:700; color:var(--primary-dark); margin-bottom:10px;" id="uf-mode-badge">模式：新增人員</div>
+          <div class="grid-2">
+            <div class="form-group"><label for="uf-id">員工編號 *</label><input id="uf-id" type="text" required placeholder="例如：31519" /></div>
+            <div class="form-group"><label for="uf-name">姓名 *</label><input id="uf-name" type="text" required /></div>
+            <div class="form-group"><label for="uf-status">在職狀態</label><select id="uf-status"></select></div>
+            <div class="form-group"><label for="uf-dept">所屬單位</label><select id="uf-dept"></select></div>
+            <div class="form-group"><label for="uf-mgmt">藥師職稱</label><select id="uf-mgmt"></select></div>
+            <div class="form-group"><label for="uf-level">資訊層級</label><select id="uf-level"></select></div>
+            <div class="form-group"><label for="uf-student">學員身分</label><select id="uf-student"></select></div>
+            <div class="form-group"><label for="uf-teacher">教師身分</label><select id="uf-teacher"></select></div>
+            <div class="form-group">
+              <label for="uf-email">Email</label>
+              <input id="uf-email" type="email" readonly style="background:#f1f5f9; color:var(--muted); cursor:not-allowed;" />
+            </div>
+            <div class="form-group"><label for="uf-join">到職日</label><input id="uf-join" type="date" /></div>
+            <div class="form-group"><label for="uf-leave">離職日</label><input id="uf-leave" type="date" /></div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="submit" class="btn btn-sm">儲存人員資料與權限</button>
+          </div>
+          <div id="uf-msg" class="msg"></div>
+        </form>
+
+        <div class="grid-2" style="align-items:end; margin-bottom:10px;">
+          <div class="form-group" style="margin-bottom:0;">
+            <label for="u-search">搜尋員工編號 / 姓名 / 單位 / 職稱 / Email</label>
+            <input id="u-search" type="text" placeholder="輸入關鍵字..." />
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label for="u-status-filter">在職狀態</label>
+            <select id="u-status-filter">
+              <option value="ALL">全部狀態</option>
+              <option value="在職" selected>在職</option>
+              <option value="離職">離職</option>
+            </select>
+          </div>
+          <div class="form-group" style="display:flex; gap:8px; align-items:center; margin-bottom:0;">
+            <button type="button" id="btn-refresh-users" class="btn btn-sm btn-secondary">重新整理</button>
+            <span style="font-size:0.86rem; color:var(--muted);">顯示：<strong id="u-count-display">0</strong> 筆</span>
+          </div>
+        </div>
+
+        <div id="users-table-wrap" class="table-scroll">載入中...</div>
+      </section>
+    </div>
+  </div>
+
+  <script type="module">
+    import { getUser, renderLayout, apiFetch } from './js/api.js';
+
+    let metaData = { options: [], locations: [] };
+    let allUsers = [];
+    let activeMetaTab = 'locations';
+    let editingOriginalCode = '';
+    let userFormMode = 'create';
+
+    function getTodayStr() {
+      const tw = new Date(Date.now() + 8 * 60 * 60 * 1000);
+      return tw.toISOString().slice(0, 10);
+    }
+
+    function syncEmailFromUserId() {
+      const uid = document.getElementById('uf-id').value.trim().toLowerCase();
+      document.getElementById('uf-email').value = uid ? `femh${uid}@femh.org.tw` : '';
+    }
+
+    function resetOptionForm() {
+      editingOriginalCode = '';
+      document.getElementById('opt-code').value = '';
+      document.getElementById('opt-name').value = '';
+      document.getElementById('opt-edit-mode-hint').textContent = '模式：新增項目';
+      document.getElementById('btn-save-opt').textContent = '新增項目';
+      document.getElementById('btn-cancel-opt-edit').classList.add('hidden');
+    }
+
+    async function loadMeta() {
+      const res = await apiFetch('/api/meta');
+      if (!res.ok) return;
+      metaData = res.data;
+      renderMetaArea();
+      populateUserDropdowns(false);
+    }
+
+    function populateUserDropdowns(defaultFirst = false) {
+      const opts = metaData.options || [];
+      const fill = (id, cat, fallback) => {
+        const sel = document.getElementById(id);
+        if (!sel) return;
+        const rows = opts.filter((o) => o.category === cat);
+        const vals = rows.length ? rows.map((r) => r.name) : fallback;
+        const prev = defaultFirst ? '' : sel.value;
+        sel.innerHTML = vals.map((v) => `<option value="${v}">${v}</option>`).join('');
+        if (prev && vals.includes(prev)) sel.value = prev;
+        else if (sel.options.length > 0) sel.selectedIndex = 0;
+      };
+      fill('uf-status', 'staff_status', ['在職', '離職']);
+      fill('uf-dept', 'staff_dept', ['藥學教育組', '門診藥局', '住院藥局']);
+      fill('uf-mgmt', 'mgmt_role', ['一般藥師', '組長', '總藥師', '主任']);
+      fill('uf-level', 'info_level', ['A', 'B', 'C']);
+      fill('uf-student', 'student_role', ['不適用', 'PGY', '實習生']);
+      fill('uf-teacher', 'teacher_role', ['非教師', '臨床教師', '指導藥師']);
+    }
+
+    function renderMetaArea() {
+      const area = document.getElementById('meta-list-area');
+      if (activeMetaTab === 'locations') {
+        const locs = metaData.locations || [];
+        area.innerHTML = `
+          <table>
+            <thead><tr><th>地點代碼</th><th>地點名稱</th></tr></thead>
+            <tbody>${locs.map((l) => `<tr><td><strong>${l.location_code}</strong></td><td>${l.location_name}</td></tr>`).join('') || '<tr><td colspan="2">尚無地點</td></tr>'}</tbody>
+          </table>
+        `;
+        return;
+      }
+
+      const rows = (metaData.options || []).filter((o) => o.category === activeMetaTab);
+      area.innerHTML = `
+        <div style="font-size:0.84rem; color:var(--muted); margin-bottom:6px;">💡 拖拉列可調整下拉式清單順序，放開後自動儲存</div>
+        <table>
+          <thead><tr><th style="width:44px;">排序</th><th>代碼</th><th>顯示名稱</th><th>操作</th></tr></thead>
+          <tbody id="opt-sortable-tbody">
+            ${rows.map((o) => `
+              <tr draggable="true" data-code="${o.code}" style="cursor:grab;">
+                <td>☰</td>
+                <td><strong>${o.code}</strong></td>
+                <td>${o.name}</td>
+                <td>
+                  <button type="button" class="btn btn-sm" data-edit-opt="${o.code}">修改</button>
+                  <button type="button" class="btn btn-sm btn-danger" data-del-opt="${o.category}||${o.code}">刪除</button>
+                </td>
+              </tr>
+            `).join('') || '<tr><td colspan="4">此分類尚無項目</td></tr>'}
+          </tbody>
+        </table>
+      `;
+
+      area.querySelectorAll('[data-edit-opt]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = rows.find((x) => String(x.code) === btn.dataset.editOpt);
+          if (!target) return;
+          editingOriginalCode = target.code;
+          document.getElementById('opt-code').value = target.code;
+          document.getElementById('opt-name').value = target.name;
+          document.getElementById('opt-edit-mode-hint').textContent = `模式：修改項目（原代碼：${target.code}）`;
+          document.getElementById('btn-save-opt').textContent = '儲存修改';
+          document.getElementById('btn-cancel-opt-edit').classList.remove('hidden');
+          document.getElementById('opt-msg').textContent = '';
+        });
+      });
+
+      area.querySelectorAll('[data-del-opt]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const [category, code] = btn.dataset.delOpt.split('||');
+          const r = await apiFetch(`/api/admin/options?category=${encodeURIComponent(category)}&code=${encodeURIComponent(code)}`, { method: 'DELETE' });
+          if (r.ok) {
+            if (editingOriginalCode === code) resetOptionForm();
+            await loadMeta();
+          }
+        });
+      });
+
+      const tbody = document.getElementById('opt-sortable-tbody');
+      let dragged = null;
+      tbody?.querySelectorAll('tr[draggable="true"]').forEach((row) => {
+        row.addEventListener('dragstart', () => { dragged = row; row.style.opacity = '0.5'; });
+        row.addEventListener('dragend', () => { row.style.opacity = '1'; dragged = null; });
+        row.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          if (!dragged || dragged === row) return;
+          const rect = row.getBoundingClientRect();
+          tbody.insertBefore(dragged, (e.clientY - rect.top) > rect.height / 2 ? row.nextSibling : row);
+        });
+        row.addEventListener('drop', async (e) => {
+          e.preventDefault();
+          const ordered = Array.from(tbody.querySelectorAll('tr[data-code]')).map((tr) => tr.dataset.code);
+          const r = await apiFetch('/api/admin/options/reorder', {
+            method: 'POST',
+            body: JSON.stringify({ category: activeMetaTab, ordered_codes: ordered })
+          });
+          if (r.ok) await loadMeta();
+        });
+      });
+    }
+
+    async function loadUsers() {
+      const res = await apiFetch('/api/admin/users');
+      if (!res.ok) return;
+      allUsers = res.data.users || [];
+      renderUsersTable();
+    }
+
+    function setCreateUserMode() {
+      userFormMode = 'create';
+      document.getElementById('user-edit-form').reset();
+      document.getElementById('uf-id').readOnly = false;
+      populateUserDropdowns(true);
+      document.getElementById('uf-status').value = '在職';
+      document.getElementById('uf-join').value = getTodayStr();
+      document.getElementById('uf-leave').value = '';
+      document.getElementById('uf-mode-badge').textContent = '模式：新增人員';
+      syncEmailFromUserId();
+    }
+
+    function renderUsersTable() {
+      const kw = (document.getElementById('u-search').value || '').trim().toLowerCase();
+      const st = document.getElementById('u-status-filter').value;
+      const list = allUsers.filter((u) => {
+        if (st !== 'ALL' && u.status !== st) return false;
+        if (!kw) return true;
+        return `${u.user_id || ''} ${u.name || ''} ${u.department || ''} ${u.mgmt_role || ''} ${u.email || ''}`.toLowerCase().includes(kw);
+      });
+
+      document.getElementById('u-count-display').textContent = String(list.length);
+      document.getElementById('users-table-wrap').innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>員工編號</th><th>姓名</th><th>狀態</th><th>單位</th><th>藥師職稱</th>
+              <th>資訊層級</th><th>學員 / 教師</th><th>到職/離職</th><th>Email</th><th>更新時間</th><th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${list.map((u) => `
+              <tr>
+                <td><strong>${u.user_id}</strong></td>
+                <td>${u.name}</td>
+                <td>${u.status || '在職'}</td>
+                <td>${u.department || '-'}</td>
+                <td>${u.mgmt_role || '-'}</td>
+                <td>${u.info_level || 'C'}</td>
+                <td>${u.student_role || '不適用'} / ${u.teacher_role || '非教師'}</td>
+                <td>${u.join_date || '-'} / ${u.leave_date || '-'}</td>
+                <td>${u.email || `femh${String(u.user_id || '').toLowerCase()}@femh.org.tw`}</td>
+                <td>${u.updated_at || '-'}</td>
+                <td>
+                  <button type="button" class="btn btn-sm" data-edit-u="${u.user_id}">編輯</button>
+                  <button type="button" class="btn btn-sm btn-secondary" data-reset-pwd="${u.user_id}">重設</button>
+                </td>
+              </tr>
+            `).join('') || '<tr><td colspan="11">查無符合條件的人員資料</td></tr>'}
+          </tbody>
+        </table>
+      `;
+
+      document.querySelectorAll('[data-edit-u]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const u = allUsers.find((x) => x.user_id === b.dataset.editU);
+          if (!u) return;
+          userFormMode = 'edit';
+          const idEl = document.getElementById('uf-id');
+          idEl.value = u.user_id || '';
+          idEl.readOnly = true;
+          document.getElementById('uf-mode-badge').textContent = `模式：編輯人員（${u.user_id}）`;
+          document.getElementById('uf-name').value = u.name || '';
+          if (u.status) document.getElementById('uf-status').value = u.status;
+          if (u.department) document.getElementById('uf-dept').value = u.department;
+          if (u.mgmt_role) document.getElementById('uf-mgmt').value = u.mgmt_role;
+          if (u.info_level) document.getElementById('uf-level').value = u.info_level;
+          if (u.student_role) document.getElementById('uf-student').value = u.student_role;
+          if (u.teacher_role) document.getElementById('uf-teacher').value = u.teacher_role;
+          document.getElementById('uf-join').value = u.join_date || '';
+          document.getElementById('uf-leave').value = u.leave_date || '';
+          syncEmailFromUserId();
+          document.getElementById('uf-msg').textContent = '';
+        });
+      });
+
+      document.querySelectorAll('[data-reset-pwd]').forEach((b) => {
+        b.addEventListener('click', async () => {
+          const uid = b.dataset.resetPwd;
+          if (!confirm(`確定要將「${uid}」的密碼重設為預設值（${uid}）嗎？`)) return;
+          const r = await apiFetch('/api/admin/users/reset-password', {
+            method: 'POST',
+            body: JSON.stringify({ user_id: uid })
+          });
+          if (r.ok) alert(`已將 ${uid} 密碼重設為預設值（${r.data.default_password}）`);
+          else alert(r.data.error || '重設失敗');
+        });
+      });
+    }
+
+    async function init() {
+      const user = getUser();
+      await renderLayout('sysadmin');
+
+      const hasAccess = Boolean(user && (user.is_sys_admin || user.is_edu_admin || user.department === '藥學教育組'));
+      if (!hasAccess) {
+        document.getElementById('no-auth').classList.remove('hidden');
+        return;
+      }
+      document.getElementById('sys-wrap').classList.remove('hidden');
+
+      document.querySelectorAll('.sub-tabs > .sub-tab[data-sys-panel]').forEach((tab) => {
+        tab.addEventListener('click', () => {
+          document.querySelectorAll('.sub-tabs > .sub-tab[data-sys-panel]').forEach((t) => t.classList.remove('active'));
+          tab.classList.add('active');
+          ['panel-list-meta', 'panel-pharmacist-auth'].forEach((id) => {
+            document.getElementById(id).classList.toggle('hidden', id !== tab.dataset.sysPanel);
+          });
+        });
+      });
+
+      document.querySelectorAll('[data-meta-tab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('[data-meta-tab]').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          activeMetaTab = btn.dataset.metaTab;
+          resetOptionForm();
+          document.getElementById('opt-msg').textContent = '';
+          document.getElementById('loc-msg').textContent = '';
+          document.getElementById('meta-location-box').classList.toggle('hidden', activeMetaTab !== 'locations');
+          document.getElementById('meta-option-box').classList.toggle('hidden', activeMetaTab === 'locations');
+          if (activeMetaTab !== 'locations') {
+            document.getElementById('opt-category-label').textContent = btn.textContent;
+          }
+          renderMetaArea();
+        });
+      });
+
+      document.getElementById('btn-cancel-opt-edit').addEventListener('click', resetOptionForm);
+
+      document.getElementById('option-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const msgEl = document.getElementById('opt-msg');
+        const codeVal = document.getElementById('opt-code').value.trim();
+        const nameVal = document.getElementById('opt-name').value.trim();
+
+        const dup = (metaData.options || []).some(
+          (o) =>
+            o.category === activeMetaTab &&
+            String(o.code || '').toUpperCase() === codeVal.toUpperCase() &&
+            String(o.code) !== editingOriginalCode
+        );
+        if (dup) {
+          msgEl.className = 'msg err';
+          msgEl.textContent = `此分類下已存在代碼「${codeVal}」，代碼不可重複`;
+          return;
+        }
+
+        const res = await apiFetch('/api/admin/options', {
+          method: 'POST',
+          body: JSON.stringify({
+            category: activeMetaTab,
+            code: codeVal,
+            name: nameVal,
+            original_code: editingOriginalCode,
+            is_new: !editingOriginalCode
+          })
+        });
+        msgEl.className = res.ok ? 'msg ok' : 'msg err';
+        msgEl.textContent = res.ok ? (editingOriginalCode ? '已修改項目' : '已新增項目') : (res.data.error || '儲存失敗');
+        if (res.ok) {
+          resetOptionForm();
+          await loadMeta();
+        }
+      });
+
+      document.getElementById('location-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const msgEl = document.getElementById('loc-msg');
+        const res = await apiFetch('/api/admin/locations', {
+          method: 'POST',
+          body: JSON.stringify({
+            location_code: document.getElementById('loc-code').value.trim(),
+            location_name: document.getElementById('loc-name').value.trim()
+          })
+        });
+        msgEl.className = res.ok ? 'msg ok' : 'msg err';
+        msgEl.textContent = res.ok ? '地點已儲存' : (res.data.error || '儲存失敗');
+        if (res.ok) {
+          document.getElementById('loc-code').value = '';
+          document.getElementById('loc-name').value = '';
+          await loadMeta();
+        }
+      });
+
+      document.getElementById('btn-new-user').addEventListener('click', () => {
+        setCreateUserMode();
+        document.getElementById('uf-id').focus();
+      });
+
+      document.getElementById('uf-id').addEventListener('input', syncEmailFromUserId);
+      document.getElementById('uf-status').addEventListener('change', (e) => {
+        if (e.target.value === '離職') document.getElementById('uf-leave').value = getTodayStr();
+      });
+
+      document.getElementById('user-edit-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const msg = document.getElementById('uf-msg');
+        const uid = document.getElementById('uf-id').value.trim().toUpperCase();
+        if (userFormMode === 'create' && allUsers.some((x) => String(x.user_id || '').toUpperCase() === uid)) {
+          msg.className = 'msg err';
+          msg.textContent = `員工編號「${uid}」已存在，請改用下方清單的「編輯」按鈕修改`;
+          return;
+        }
+        syncEmailFromUserId();
+        const res = await apiFetch('/api/admin/users/save', {
+          method: 'POST',
+          body: JSON.stringify({
+            is_new: userFormMode === 'create',
+            user_id: uid,
+            name: document.getElementById('uf-name').value.trim(),
+            status: document.getElementById('uf-status').value,
+            department: document.getElementById('uf-dept').value,
+            mgmt_role: document.getElementById('uf-mgmt').value,
+            info_level: document.getElementById('uf-level').value,
+            student_role: document.getElementById('uf-student').value,
+            teacher_role: document.getElementById('uf-teacher').value,
+            is_admin: '否',
+            email: `femh${uid.toLowerCase()}@femh.org.tw`,
+            join_date: document.getElementById('uf-join').value,
+            leave_date: document.getElementById('uf-leave').value
+          })
+        });
+        msg.className = res.ok ? 'msg ok' : 'msg err';
+        msg.textContent = res.ok ? (res.data.message || '已儲存') : (res.data.error || '儲存失敗');
+        if (res.ok) {
+          await loadUsers();
+          if (userFormMode === 'create') setCreateUserMode();
+        }
+      });
+
+      document.getElementById('btn-refresh-users').addEventListener('click', loadUsers);
+      document.getElementById('u-search').addEventListener('input', renderUsersTable);
+      document.getElementById('u-status-filter').addEventListener('change', renderUsersTable);
+
+      await Promise.all([loadMeta(), loadUsers()]);
+      setCreateUserMode();
+    }
+
+    init();
+  </script>
+</body>
+</html>
