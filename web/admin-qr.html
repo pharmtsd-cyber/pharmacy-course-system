@@ -60,8 +60,6 @@
       <div class="sub-tabs">
         <button type="button" class="sub-tab active" data-panel="panel-courses">📋 課程管理（左右分欄）</button>
         <button type="button" class="sub-tab" data-panel="panel-create">➕ 新增課程（含範本套用）</button>
-        <button type="button" class="sub-tab" data-panel="panel-meta">⚙️ 下拉式清單維護</button>
-        <button type="button" class="sub-tab" data-panel="panel-users">👥 員工清單與藥師權限</button>
         <button type="button" class="sub-tab" data-panel="panel-passport">📄 報表匯出與他人護照/證明</button>
       </div>
 
@@ -192,104 +190,6 @@
         </form>
       </section>
 
-      <!-- 3. 地點與分類分區維護 -->
-      <section id="panel-meta" class="card hidden">
-        <h2>下拉式參數維護（依所屬資料庫分組）</h2>
-        <div style="font-size:0.86rem; font-weight:700; color:var(--muted); margin-bottom:6px;">📘 課程資料庫（femh-course-db）參數</div>
-        <div class="sub-tabs" style="margin-bottom:10px;">
-          <button type="button" class="sub-tab active" data-meta-tab="locations">📍 上課地點</button>
-          <button type="button" class="sub-tab" data-meta-tab="course_category">🏷️ 課程分類</button>
-          <button type="button" class="sub-tab" data-meta-tab="train_code">📚 訓練類別</button>
-          <button type="button" class="sub-tab" data-meta-tab="credit_code">⭐ 積點代碼</button>
-        </div>
-      
-        <div style="font-size:0.86rem; font-weight:700; color:var(--muted); margin-bottom:6px;">👥 人員資料庫（femh-users-db）對應下拉參數</div>
-        <div class="sub-tabs">
-          <button type="button" class="sub-tab" data-meta-tab="staff_status">🟢 在職狀態</button>
-          <button type="button" class="sub-tab" data-meta-tab="staff_dept">🏥 所屬單位</button>
-          <button type="button" class="sub-tab" data-meta-tab="mgmt_role">🪪 藥師職稱</button>
-          <button type="button" class="sub-tab" data-meta-tab="info_level">🔐 資訊層級</button>
-          <button type="button" class="sub-tab" data-meta-tab="student_role">🎓 學員身分</button>
-          <button type="button" class="sub-tab" data-meta-tab="teacher_role">👨‍🏫 教師身分</button>
-        </div>
-        <!-- 下方保留原本的 meta-location-box / meta-option-box / meta-list-area -->
-
-        <div id="meta-location-box">
-          <form id="location-form" class="grid-2" style="align-items:end;">
-            <div class="form-group"><label for="loc-code">地點代碼 *</label><input id="loc-code" type="text" required /></div>
-            <div class="form-group"><label for="loc-name">地點名稱 *</label><input id="loc-name" type="text" required /></div>
-            <div class="form-group"><button type="submit" class="btn btn-sm">儲存地點</button></div>
-          </form>
-          <div id="loc-msg" class="msg"></div>
-        </div>
-
-        <div id="meta-option-box" class="hidden">
-          <h3 id="opt-category-label">分類項目</h3>
-          <form id="option-form" class="grid-2" style="align-items:end;">
-            <div class="form-group"><label for="opt-code">代碼 *</label><input id="opt-code" type="text" required /></div>
-            <div class="form-group"><label for="opt-name">顯示名稱 *</label><input id="opt-name" type="text" required /></div>
-            <div class="form-group"><button type="submit" class="btn btn-sm">新增 / 更新項目</button></div>
-          </form>
-          <div id="opt-msg" class="msg"></div>
-        </div>
-
-        <div id="meta-list-area" class="table-scroll" style="margin-top:12px;">載入中...</div>
-      </section>
-
-      <!-- 4. 員工清單與藥師權限 -->
-      <section id="panel-users" class="card hidden">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
-          <h2 style="margin:0; border:none; padding:0;">員工清單與藥師權限維護（不顯示密碼・支援重設為工號）</h2>
-          <button type="button" id="btn-new-user" class="btn btn-sm btn-success">➕ 新增人員</button>
-        </div>
-      
-        <!-- 先放新增/編輯表單 -->
-        <form id="user-edit-form" style="background:#f8fafc; padding:14px; border-radius:10px; margin-bottom:18px;">
-          <div style="font-size:0.85rem; font-weight:700; color:var(--primary-dark); margin-bottom:10px;" id="uf-mode-badge">模式：新增人員</div>
-          <div class="grid-2">
-            <div class="form-group"><label for="uf-id">員工編號 *</label><input id="uf-id" type="text" required placeholder="例如：31519" /></div>
-            <div class="form-group"><label for="uf-name">姓名 *</label><input id="uf-name" type="text" required /></div>
-            <div class="form-group"><label for="uf-status">在職狀態</label><select id="uf-status"></select></div>
-            <div class="form-group"><label for="uf-dept">所屬單位</label><select id="uf-dept"></select></div>
-            <div class="form-group"><label for="uf-mgmt">藥師職稱</label><select id="uf-mgmt"></select></div>
-            <div class="form-group"><label for="uf-level">資訊層級</label><select id="uf-level"></select></div>
-            <div class="form-group"><label for="uf-student">學員身分</label><select id="uf-student"></select></div>
-            <div class="form-group"><label for="uf-teacher">教師身分</label><select id="uf-teacher"></select></div>
-            <div class="form-group">
-              <label for="uf-email">Email</label>
-              <input id="uf-email" type="email" readonly style="background:#f1f5f9; color:var(--muted); cursor:not-allowed;" />
-            </div>
-            <div class="form-group"><label for="uf-join">到職日</label><input id="uf-join" type="date" /></div>
-            <div class="form-group"><label for="uf-leave">離職日</label><input id="uf-leave" type="date" /></div>
-          </div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="submit" class="btn btn-sm">儲存人員資料與權限</button>
-          </div>
-          <div id="uf-msg" class="msg"></div>
-        </form>
-      
-        <!-- 再放篩選器（緊貼在下方人員清單上方） -->
-        <div class="grid-2" style="align-items:end; margin-bottom:10px;">
-          <div class="form-group" style="margin-bottom:0;">
-            <label for="u-search">搜尋員工編號 / 姓名 / 單位 / 職稱 / Email</label>
-            <input id="u-search" type="text" placeholder="輸入關鍵字..." />
-          </div>
-          <div class="form-group" style="margin-bottom:0;">
-            <label for="u-status-filter">在職狀態</label>
-            <select id="u-status-filter">
-              <option value="ALL">全部狀態</option>
-              <option value="在職" selected>在職</option>
-              <option value="離職">離職</option>
-            </select>
-          </div>
-          <div class="form-group" style="display:flex; gap:8px; align-items:center; margin-bottom:0;">
-            <button type="button" id="btn-refresh-users" class="btn btn-sm btn-secondary">重新整理</button>
-            <span style="font-size:0.86rem; color:var(--muted);">顯示：<strong id="u-count-display">0</strong> 筆</span>
-          </div>
-        </div>
-      
-        <div id="users-table-wrap" class="table-scroll">載入中...</div>
-      </section>
 
       <!-- 5. 報表匯出與他人護照/證明 -->
       <section id="panel-passport" class="card hidden">
@@ -352,10 +252,118 @@
     </div>
   </div>
 
-  <script type="module">
-    import { getUser, renderLayout } from './js/api.js';
+<script type="module">
+    import { apiFetch, getUser, renderLayout } from './js/api.js';
     import { initCourseAdmin, populateCourseMetaSelects } from './js/admin-courses.js';
-    import { initUsersAndMetaAdmin } from './js/admin-users.js';
+    import { downloadExcelCsv } from './js/export-utils.js';
+    import { renderLearningPassportHtml, renderSingleCertHtml } from './js/doc-renderer.js';
+
+    let currentPassportPayload = null;
+
+    async function loadPassportPanelData() {
+      const [uRes, tRes] = await Promise.all([
+        apiFetch('/api/admin/users'),
+        apiFetch('/api/admin/cert-template')
+      ]);
+
+      if (uRes.ok) {
+        const sel = document.getElementById('pp-user');
+        const users = uRes.data.users || [];
+        sel.innerHTML = users
+          .map((u) => `<option value="${u.user_id}">${u.user_id}｜${u.name}（${u.department || ''}）</option>`)
+          .join('');
+        if (sel.options.length > 0) sel.selectedIndex = 0;
+      }
+
+      if (tRes.ok && tRes.data.template) {
+        const t = tRes.data.template;
+        document.getElementById('tpl-org').value = t.org_title || '';
+        document.getElementById('tpl-title').value = t.cert_title || '';
+        document.getElementById('tpl-body').value = t.body_template || '';
+        document.getElementById('tpl-footer').value = t.footer_note || '';
+      }
+    }
+
+    function bindPassportPanelEvents() {
+      document.getElementById('btn-export-courses')?.addEventListener('click', async () => {
+        const res = await apiFetch('/api/admin/export-data');
+        if (res.ok) {
+          downloadExcelCsv(
+            `femh_courses_${new Date().toISOString().slice(0, 10)}.csv`,
+            res.data.courses || [],
+            ['created_at', 'updated_at']
+          );
+        }
+      });
+
+      document.getElementById('btn-export-records')?.addEventListener('click', async () => {
+        const res = await apiFetch('/api/admin/export-data');
+        if (res.ok) {
+          downloadExcelCsv(
+            `femh_attendance_${new Date().toISOString().slice(0, 10)}.csv`,
+            res.data.records || [],
+            ['checkin_time', 'checkout_time', 'reviewed_at']
+          );
+        }
+      });
+
+      document.getElementById('btn-gen-passport')?.addEventListener('click', async () => {
+        const userId = document.getElementById('pp-user').value;
+        const year = document.getElementById('pp-year').value.trim() || '2026';
+        const sm = document.getElementById('pp-start-m').value;
+        const em = document.getElementById('pp-end-m').value;
+        const res = await apiFetch(
+          `/api/admin/passport?user_id=${encodeURIComponent(userId)}&year=${encodeURIComponent(year)}&start_month=${sm}&end_month=${em}`
+        );
+        if (!res.ok) return alert(res.data.error || '載入失敗');
+
+        currentPassportPayload = res.data;
+        const { user, stats, attended_courses } = res.data;
+        const cSel = document.getElementById('single-cert-course');
+        cSel.innerHTML = attended_courses.length
+          ? attended_courses.map((c) => `<option value="${c.course_id}">${c.course_date}｜${c.course_name}（${c.duration_minutes}分）</option>`).join('')
+          : `<option value="">此期間尚無已上課程</option>`;
+        if (cSel.options.length > 0) cSel.selectedIndex = 0;
+
+        document.getElementById('passport-output').innerHTML = renderLearningPassportHtml({ user, stats });
+      });
+
+      document.getElementById('btn-gen-single-cert')?.addEventListener('click', () => {
+        if (!currentPassportPayload) return alert('請先按「產生學習護照」載入人員與課程');
+        const cid = document.getElementById('single-cert-course').value;
+        const course = (currentPassportPayload.attended_courses || []).find((c) => c.course_id === cid);
+        if (!course) return alert('請先選擇已上課程');
+
+        document.getElementById('passport-output').innerHTML = renderSingleCertHtml({
+          user: currentPassportPayload.user,
+          course,
+          template: {
+            org_title: document.getElementById('tpl-org').value,
+            cert_title: document.getElementById('tpl-title').value,
+            body_template: document.getElementById('tpl-body').value,
+            footer_note: document.getElementById('tpl-footer').value
+          }
+        });
+      });
+
+      document.getElementById('cert-tpl-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const msg = document.getElementById('cert-tpl-msg');
+        const res = await apiFetch('/api/admin/cert-template', {
+          method: 'POST',
+          body: JSON.stringify({
+            org_title: document.getElementById('tpl-org').value.trim(),
+            cert_title: document.getElementById('tpl-title').value.trim(),
+            body_template: document.getElementById('tpl-body').value,
+            footer_note: document.getElementById('tpl-footer').value.trim()
+          })
+        });
+        msg.className = res.ok ? 'msg ok' : 'msg err';
+        msg.textContent = res.ok ? '單堂上課證明範本已儲存！' : (res.data.error || '儲存失敗');
+      });
+
+      document.getElementById('btn-print-doc')?.addEventListener('click', () => window.print());
+    }
 
     async function init() {
       const user = getUser();
@@ -372,16 +380,21 @@
         tab.addEventListener('click', () => {
           document.querySelectorAll('.sub-tabs > .sub-tab[data-panel]').forEach((t) => t.classList.remove('active'));
           tab.classList.add('active');
-          ['panel-courses', 'panel-create', 'panel-meta', 'panel-users', 'panel-passport'].forEach((id) => {
+          ['panel-courses', 'panel-create', 'panel-passport'].forEach((id) => {
             document.getElementById(id).classList.toggle('hidden', id !== tab.dataset.panel);
           });
         });
       });
 
-      await Promise.all([
-        initCourseAdmin(),
-        initUsersAndMetaAdmin(populateCourseMetaSelects)
-      ]);
+      await initCourseAdmin();
+
+      const metaRes = await apiFetch('/api/meta');
+      if (metaRes.ok) {
+        populateCourseMetaSelects(metaRes.data);
+      }
+
+      bindPassportPanelEvents();
+      await loadPassportPanelData();
     }
 
     init();
