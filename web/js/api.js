@@ -21,7 +21,6 @@ export function getUser() {
   }
 }
 
-// 教育組左下角切換的「檢視人員視角」（未切換時等於登入者本人）
 export function getViewUser() {
   const realUser = getUser();
   if (!realUser) return null;
@@ -122,7 +121,15 @@ export async function renderLayout(activePage) {
     document.head.appendChild(style);
   }
 
-  const allowedItems = NAV_ITEMS.filter((item) => !item.adminOnly || (realUser && realUser.is_edu_admin));
+  const canAccessSysAdmin = Boolean(
+    realUser && (realUser.is_sys_admin || realUser.is_edu_admin || realUser.department === '藥學教育組')
+  );
+
+  const allowedItems = NAV_ITEMS.filter((item) => {
+    if (item.role === 'edu') return Boolean(realUser && realUser.is_edu_admin);
+    if (item.role === 'sys') return canAccessSysAdmin;
+    return true;
+  });
 
   if (!document.getElementById('app-shell')) {
     const existingChildren = Array.from(document.body.childNodes);
@@ -198,7 +205,6 @@ export async function renderLayout(activePage) {
     document.body.appendChild(shell);
   }
 
-  // 載入教育組左下角人員視角清單
   if (realUser?.is_edu_admin) {
     const pSel = document.getElementById('sidebar-persona-select');
     if (pSel) {
@@ -232,15 +238,4 @@ export async function renderLayout(activePage) {
       location.href = 'index.html';
     });
   });
-
-  const canAccessSysAdmin = Boolean(
-    realUser && (realUser.is_sys_admin || realUser.is_edu_admin || realUser.department === '藥學教育組')
-  );
-  
-  const allowedItems = NAV_ITEMS.filter((item) => {
-    if (item.role === 'edu') return Boolean(realUser && realUser.is_edu_admin);
-    if (item.role === 'sys') return canAccessSysAdmin;
-    return true;
-  });
-  
 }
