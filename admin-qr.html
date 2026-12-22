@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>教育組維護中心｜亞東醫院藥學部</title>
+  <link rel="stylesheet" href="./css/app.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+</head>
+<body>
+  <div class="wrap">
+    <div id="no-auth" class="card hidden">
+      <h2 style="color:var(--danger); margin-top:0;">權限不足</h2>
+      <p>此頁面僅限「藥學教育組」或「系統管理員」使用。</p>
+      <a href="index.html" class="btn">返回首頁</a>
+    </div>
+
+    <div id="admin-wrap" class="hidden">
+      <section class="card">
+        <h2 style="margin-top:0;">新增課程與現場 QR Code</h2>
+        <form id="create-course-form" class="grid-2">
+          <div class="form-group"><label for="c-name">課程名稱 *</label><input id="c-name" type="text" required /></div>
+          <div class="form-group"><label for="c-instructor">授課講師</label><input id="c-instructor" type="text" /></div>
+          <div class="form-group"><label for="c-date">上課日期 *</label><input id="c-date" type="date" required /></div>
+          <div class="form-group"><label for="c-start">開始時間 *</label><input id="c-start" type="time" value="08:00" required /></div>
+          <div class="form-group"><label for="c-end">結束時間 *</label><input id="c-end" type="time" value="09:00" required /></div>
+          <div class="form-group"><label for="c-expected">應到人數</label><input id="c-expected" type="number" value="30" min="0" /></div>
+          <div class="form-group" style="grid-column:1 / -1;">
+            <button type="submit" class="btn btn-sm">建立課程</button>
+            <div id="create-msg" class="msg"></div>
+          </div>
+        </form>
+      </section>
+
+      <section class="card">
+        <h2 style="margin-top:0;">課程清單與現場 QR 產生</h2>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+          <select id="qr-course-select" style="max-width:420px;"></select>
+          <input id="qr-ttl" type="number" value="20" min="1" max="180" style="width:90px;" />
+          <button type="button" id="btn-gen-qr" class="btn btn-sm">產生 QR Code</button>
+          <button type="button" id="btn-export-courses" class="btn btn-sm btn-success">匯出課程 CSV</button>
+        </div>
+        <div id="qr-result" style="font-size:0.9rem; font-weight:700;"></div>
+        <div id="qr-canvas" style="margin-top:10px;"></div>
+      </section>
+    </div>
+  </div>
+  <script type="module" src="./js/admin-qr.js"></script>
+</body>
+</html>
