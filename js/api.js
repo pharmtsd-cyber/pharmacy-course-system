@@ -22,10 +22,6 @@ export function getUser() {
   }
 }
 
-export function getViewUser() {
-  return getUser();
-}
-
 export function fileUrl(r2Key) {
   if (!r2Key) return '';
   if (/^https?:\/\//i.test(r2Key)) return r2Key;
@@ -83,7 +79,10 @@ export function renderLayout(activeKey = '') {
 
   const linksHtml = navItems
     .filter((item) => item.show)
-    .map((item) => `<a class="app-nav-link ${item.key === activeKey ? 'active' : ''}" href="${item.href}">${item.label}</a>`)
+    .map(
+      (item) =>
+        `<a class="app-nav-link ${item.key === activeKey ? 'active' : ''}" href="${item.href}">${item.label}</a>`
+    )
     .join('');
 
   const rightHtml = user
