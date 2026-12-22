@@ -80,7 +80,7 @@ function parseCellKey(key) {
   return { rowIdx: Number(r), col };
 }
 
-export async function renderUserListAdminPane(container, { canMaintain, openAdmin, refreshAll }) {
+export async function renderUserListAdminPane(container, { canMaintain, refreshAll }) {
   const res = await apiFetch('/api/admin/users');
   const rawUsers = res.ok ? (res.data?.users || []) : [];
 
@@ -99,12 +99,51 @@ export async function renderUserListAdminPane(container, { canMaintain, openAdmi
   );
   let fieldMeta = loadFieldMeta();
   let dirtyCells = new Set();
+  let invalidDropdownCells = new Set(); // 記錄貼上或填入不在下拉選項內的值
   let selectedCells = new Set();
   let anchorCell = null;
   let isDragging = false;
   let editingCell = null;
+  let statusNotice = '';
 
   const allowEdit = Boolean(canMaintain);
+
+  function isDropdownField(col) {
+    if (FORBIDDEN_DROPDOWN_FIELDS.has(col)) return false;
+    const cfg = fieldMeta[col];
+    return Boolean(cfg && cfg.useDropdown && Array.isArray(cfg.options) && cfg.options.length > 0);
+  }
+
+  function validateDropdownCell(rowIdx, col, val) {
+    const k = cellKey(rowIdx, col);
+    if (!isDropdownField(col)) {
+      invalidDropdownCells.delete(k);
+      return true;
+    }
+    const strVal = String(val ?? '').trim();
+    if (strVal === '') {
+      invalidDropdownCells.delete(k);
+      return true;
+    }
+    const allowed = fieldMeta[col].options;
+    const ok = allowed.includes(strVal);
+    if (!ok) {
+      invalidDropdownCells.add(k);
+    } else {
+      invalidDropdownCells.delete(k);
+    }
+    return ok;
+  }
+
+  function revalidateAllDropdownCells() {
+    invalidDropdownCells.clear();
+    for (let r = 0; r < rows.length; r++) {
+      if (rows[r]._deleted) continue;
+      for (const col of USER_COLUMNS) {
+        validateDropdownCell(r, col, rows[r][col]);
+      }
+    }
+  }
 
   function isCellLocked(row, col) {
     if (!allowEdit) return true;
@@ -151,13 +190,10 @@ export async function renderUserListAdminPane(container, { canMaintain, openAdmi
     for (const col of USER_COLUMNS) {
       newRow[col] = '';
     }
-    newRow.status = '在職';
-    newRow.department = '藥學部';
     rows.push(newRow);
     const newIdx = rows.length - 1;
-    markDirty(newIdx, 'status', true);
-    markDirty(newIdx, 'department', true);
     selectSingleCell(newIdx, 0);
+    statusNotice = '';
     render();
   }
 
@@ -167,6 +203,9 @@ export async function renderUserListAdminPane(container, { canMaintain, openAdmi
     target._deleted = true;
     [...dirtyCells].forEach((k) => {
       if (parseCellKey(k).rowIdx === rowIdx) dirtyCells.delete(k);
+    });
+    [...invalidDropdownCells].forEach((k) => {
+      if (parseCellKey(k).rowIdx === rowIdx) invalidDropdownCells.delete(k);
     });
     [...selectedCells].forEach((k) => {
       if (parseCellKey(k).rowIdx === rowIdx) selectedCells.delete(k);
@@ -185,10 +224,14 @@ export async function renderUserListAdminPane(container, { canMaintain, openAdmi
       if (String(row[col] ?? '') !== '') {
         row[col] = '';
         markDirty(rowIdx, col, !row._isNew);
+        validateDropdownCell(rowIdx, col, '');
         changed = true;
       }
     }
-    if (changed) render();
+    if (changed) {
+      statusNotice = '';
+      render();
+    }
   }
 
   function copySelectedCells() {
@@ -260,6 +303,7 @@ export async function renderUserListAdminPane(container, { canMaintain, openAdmi
         if (!row || row._deleted || isCellLocked(row, col)) continue;
         row[col] = val;
         markDirty(rowIdx, col, true);
+        validateDropdownCell(rowIdx, col, val);
       }
     } else {
       for (let dr = 0; dr < matrix.length; dr++) {
@@ -276,16 +320,29 @@ export async function renderUserListAdminPane(container, { canMaintain, openAdmi
           if (isCellLocked(rows[targetR], col)) continue;
           rows[targetR][col] = matrix[dr][dc];
           markDirty(targetR, col, true);
+          validateDropdownCell(targetR, col, matrix[dr][dc]);
         }
       }
     }
 
     editingCell = null;
+    statusNotice = invalidDropdownCells.size > 0
+      ? '警示：部分貼上內容不在下拉式選單選項內（紅框標示），請修改至符合選項後再存檔'
+      : '';
     render();
   }
 
   async function saveAllBatch() {
     if (!allowEdit) return;
+    revalidateAllDropdownCells();
+
+    if (invalidDropdownCells.size > 0) {
+      statusNotice = '警示：有欄位的值不在下拉式選單選項內（紅框標示），請修改至符合選項後才能存檔';
+      render();
+      alert(statusNotice);
+      return;
+    }
+
     const dirtyRowIndices = new Set();
     for (const k of dirtyCells) {
       const { rowIdx } = parseCellKey(k);
@@ -345,29 +402,35 @@ export async function renderUserListAdminPane(container, { canMaintain, openAdmi
     }
 
     dirtyCells.clear();
+    invalidDropdownCells.clear();
+    statusNotice = '';
     alert(`批次存檔完成（共 ${savedCount} 筆）`);
     if (typeof refreshAll === 'function') await refreshAll();
   }
 
   function render() {
     fieldMeta = loadFieldMeta();
+    revalidateAllDropdownCells();
+
     container.innerHTML = `
       <section class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px; flex-wrap:wrap;">
           <div>
-            <h2 style="margin:0;">員工清單（Excel 儲存格維護）</h2>
+            <h2 style="margin:0;">員工清單維護</h2>
             <div style="font-size:0.8rem; color:var(--muted); margin-top:2px;">
-              點選儲存格可拖曳／多選、複製貼上、Delete 清除；黃底代表已修改；user_id 與 email 建立後不可再修改。
+              雙擊儲存格依欄位設定進行下拉選擇或直接輸入；黃底為已修改；紅框為不在下拉選項內；user_id 與 email 建立後不可再修改。
             </div>
           </div>
           ${allowEdit ? `
             <div style="display:flex; gap:8px; flex-wrap:wrap;" class="desktop-only">
               <button type="button" id="btn-add-excel-row" class="btn btn-sm btn-secondary">＋ 新增列</button>
-              <button type="button" id="btn-batch-save" class="btn btn-sm btn-success">存檔（批次修改）</button>
-              <button type="button" id="btn-open-dropdown-cfg" class="btn btn-sm">下拉式清單維護</button>
+              <button type="button" id="btn-batch-save" class="btn btn-sm btn-success">存檔</button>
+              <button type="button" id="btn-open-dropdown-modal" class="btn btn-sm">下拉式清單維護</button>
             </div>
           ` : ''}
         </div>
+
+        ${statusNotice ? `<div class="msg err" style="margin-bottom:10px;">${statusNotice}</div>` : ''}
 
         <div id="excel-grid-wrap" class="table-scroll" tabindex="0">
           <table style="user-select:none;">
@@ -385,44 +448,51 @@ export async function renderUserListAdminPane(container, { canMaintain, openAdmi
                     ${USER_COLUMNS.map((col, cIdx) => {
                       const k = cellKey(rIdx, col);
                       const isDirty = dirtyCells.has(k);
+                      const isInvalid = invalidDropdownCells.has(k);
                       const isSelected = selectedCells.has(k);
                       const locked = isCellLocked(row, col);
                       const isEditing = editingCell && editingCell.rowIdx === rIdx && editingCell.col === col;
                       const val = row[col] ?? '';
+                      const isDD = isDropdownField(col);
 
-                      const bg = isDirty
-                        ? '#fef08a'
-                        : (isSelected ? '#dbeafe' : (locked ? '#f8fafc' : '#ffffff'));
-                      const outline = isSelected ? '2px solid #0284c7' : 'none';
+                      const bg = isInvalid
+                        ? '#fee2e2'
+                        : (isDirty ? '#fef08a' : (isSelected ? '#dbeafe' : (locked ? '#f8fafc' : '#ffffff')));
+                      const borderStyle = isInvalid
+                        ? '2px solid #dc2626'
+                        : (isSelected ? '2px solid #0284c7' : '1px solid var(--border)');
 
                       if (isEditing && !locked) {
-                        const cfg = fieldMeta[col];
-                        if (cfg?.useDropdown && Array.isArray(cfg.options) && cfg.options.length > 0) {
-                          const opts = !val || cfg.options.includes(String(val))
-                            ? cfg.options
-                            : [String(val), ...cfg.options];
+                        if (isDD) {
+                          const opts = fieldMeta[col].options;
+                          const hasCurrentInOpts = opts.includes(String(val));
                           return `
-                            <td data-r="${rIdx}" data-c="${cIdx}" style="background:${bg}; padding:2px;">
+                            <td data-r="${rIdx}" data-c="${cIdx}" style="background:${bg}; border:${borderStyle}; padding:2px;">
                               <select class="cell-editor" data-r="${rIdx}" data-col="${col}" style="padding:4px 6px; font-size:0.84rem;">
                                 <option value="">-- 請選擇 --</option>
-                                ${opts.map((o) => `<option value="${o}" ${o === String(val) ? 'selected' : ''}>${o}</option>`).join('')}
+                                ${!hasCurrentInOpts && String(val) !== '' ? `<option value="${String(val).replace(/"/g, '&quot;')}" selected>${val}（不在選項內，請改選）</option>` : ''}
+                                ${opts.map((o) => `<option value="${String(o).replace(/"/g, '&quot;')}" ${o === String(val) ? 'selected' : ''}>${o}</option>`).join('')}
                               </select>
                             </td>
                           `;
                         }
                         return `
-                          <td data-r="${rIdx}" data-c="${cIdx}" style="background:${bg}; padding:2px;">
+                          <td data-r="${rIdx}" data-c="${cIdx}" style="background:${bg}; border:${borderStyle}; padding:2px;">
                             <input class="cell-editor" type="text" data-r="${rIdx}" data-col="${col}" value="${String(val).replace(/"/g, '&quot;')}" style="padding:4px 6px; font-size:0.84rem;" />
                           </td>
                         `;
                       }
 
+                      const tip = isInvalid
+                        ? '值不在下拉式選單選項內，請修改至符合選項'
+                        : (locked ? '此欄位已鎖定不可修改' : (isDD ? '雙擊以使用下拉式選單選擇' : '雙擊可直接編輯此格'));
+
                       return `
                         <td
                           data-r="${rIdx}"
                           data-c="${cIdx}"
-                          title="${locked ? '此欄位已鎖定不可修改' : '點擊選取，雙擊或按 Enter 編輯'}"
-                          style="background:${bg}; outline:${outline}; cursor:${locked ? 'not-allowed' : 'cell'}; color:${locked ? 'var(--muted)' : 'var(--text)'};"
+                          title="${tip}"
+                          style="background:${bg}; border:${borderStyle}; cursor:${locked ? 'not-allowed' : 'cell'}; color:${locked ? 'var(--muted)' : 'var(--text)'};"
                         >${val === '' ? '-' : val}</td>
                       `;
                     }).join('')}
@@ -445,14 +515,15 @@ export async function renderUserListAdminPane(container, { canMaintain, openAdmi
 
     document.getElementById('btn-add-excel-row')?.addEventListener('click', addNewRow);
     document.getElementById('btn-batch-save')?.addEventListener('click', saveAllBatch);
-    document.getElementById('btn-open-dropdown-cfg')?.addEventListener('click', () => {
-      openAdmin(renderSystemAdminPage, {
-        fieldMeta,
-        onMetaUpdated: (nextMeta) => {
-          fieldMeta = nextMeta;
-          saveFieldMeta(fieldMeta);
-          render();
-        }
+    document.getElementById('btn-open-dropdown-modal')?.addEventListener('click', () => {
+      openDropdownConfigModal(fieldMeta, (nextMeta) => {
+        fieldMeta = nextMeta;
+        saveFieldMeta(fieldMeta);
+        revalidateAllDropdownCells();
+        statusNotice = invalidDropdownCells.size > 0
+          ? '警示：有欄位的值不在下拉式選單選項內（紅框標示），請修改至符合選項後再存檔'
+          : '';
+        render();
       });
     });
 
@@ -531,7 +602,11 @@ export async function renderUserListAdminPane(container, { canMaintain, openAdmi
           rows[rIdx][col] = nextVal;
           markDirty(rIdx, col, true);
         }
+        validateDropdownCell(rIdx, col, nextVal);
         editingCell = null;
+        statusNotice = invalidDropdownCells.size > 0
+          ? '警示：有欄位的值不在下拉式選單選項內（紅框標示），請修改至符合選項後再存檔'
+          : '';
         render();
       };
 
@@ -585,19 +660,41 @@ export async function renderUserListAdminPane(container, { canMaintain, openAdmi
   render();
 }
 
-export async function renderSystemAdminPage(adminContainer, { payload, closeAdmin }) {
-  let meta = payload?.fieldMeta ? JSON.parse(JSON.stringify(payload.fieldMeta)) : loadFieldMeta();
+// 下拉式清單維護改為彈窗（Modal）
+function openDropdownConfigModal(initialMeta, onApplied) {
+  const existing = document.getElementById('dropdown-config-modal');
+  if (existing) existing.remove();
+
+  let meta = JSON.parse(JSON.stringify(initialMeta || defaultFieldMeta()));
   let currentCol = USER_COLUMNS.find((c) => !FORBIDDEN_DROPDOWN_FIELDS.has(c)) || 'department';
 
-  function renderPanel() {
+  const modal = document.createElement('div');
+  modal.id = 'dropdown-config-modal';
+  modal.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:1000; display:flex; align-items:center; justify-content:center; padding:14px;';
+  document.body.appendChild(modal);
+
+  function closeModal() {
+    modal.remove();
+  }
+
+  function syncCurrentDraftFromForm() {
+    const labelInput = document.getElementById('cfg-col-label');
+    const ddCheckbox = document.getElementById('cfg-use-dropdown');
+    const isForbiddenDropdown = FORBIDDEN_DROPDOWN_FIELDS.has(currentCol);
+    if (!meta[currentCol]) meta[currentCol] = { label: currentCol, useDropdown: false, options: [] };
+    meta[currentCol].label = String(labelInput?.value || currentCol).trim() || currentCol;
+    meta[currentCol].useDropdown = isForbiddenDropdown ? false : Boolean(ddCheckbox?.checked);
+  }
+
+  function drawModal() {
     const colMeta = meta[currentCol] || { label: currentCol, useDropdown: false, options: [] };
     const isForbiddenDropdown = FORBIDDEN_DROPDOWN_FIELDS.has(currentCol);
 
-    adminContainer.innerHTML = `
-      <section class="card">
+    modal.innerHTML = `
+      <div class="card" style="max-width:600px; width:100%; max-height:90vh; overflow-y:auto; margin:0;">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
-          <h3 style="margin:0;">維護面板：員工清單欄位與下拉設定</h3>
-          <button type="button" id="adm-close-panel" class="btn btn-sm btn-secondary">關閉</button>
+          <h3 style="margin:0;">下拉式清單維護（員工清單）</h3>
+          <button type="button" id="ddm-close" class="btn btn-sm btn-secondary">關閉</button>
         </div>
 
         <p style="color:var(--muted); font-size:0.82rem; margin-top:0;">
@@ -647,27 +744,21 @@ export async function renderSystemAdminPage(adminContainer, { payload, closeAdmi
           </div>
         </div>
 
-        <div style="margin-top:12px; display:flex; gap:8px; align-items:center;">
-          <button type="button" id="cfg-apply-btn" class="btn btn-sm btn-success">套用欄位設定</button>
+        <div style="margin-top:14px; display:flex; gap:8px; justify-content:flex-end; align-items:center;">
           <span id="cfg-msg" class="msg" style="margin:0;"></span>
+          <button type="button" id="ddm-cancel" class="btn btn-sm btn-secondary">取消</button>
+          <button type="button" id="cfg-apply-btn" class="btn btn-sm btn-success">套用設定</button>
         </div>
-      </section>
+      </div>
     `;
 
-    document.getElementById('adm-close-panel').addEventListener('click', closeAdmin);
-
-    function syncCurrentDraftFromForm() {
-      const labelInput = document.getElementById('cfg-col-label');
-      const ddCheckbox = document.getElementById('cfg-use-dropdown');
-      if (!meta[currentCol]) meta[currentCol] = { label: currentCol, useDropdown: false, options: [] };
-      meta[currentCol].label = String(labelInput?.value || currentCol).trim() || currentCol;
-      meta[currentCol].useDropdown = isForbiddenDropdown ? false : Boolean(ddCheckbox?.checked);
-    }
+    document.getElementById('ddm-close').addEventListener('click', closeModal);
+    document.getElementById('ddm-cancel').addEventListener('click', closeModal);
 
     document.getElementById('cfg-col-select').addEventListener('change', (e) => {
       syncCurrentDraftFromForm();
       currentCol = e.target.value;
-      renderPanel();
+      drawModal();
     });
 
     document.getElementById('cfg-use-dropdown').addEventListener('change', (e) => {
@@ -684,10 +775,10 @@ export async function renderSystemAdminPage(adminContainer, { payload, closeAdmi
         meta[currentCol].options.push(val);
       }
       meta[currentCol].label = document.getElementById('cfg-col-label').value.trim() || currentCol;
-      renderPanel();
+      drawModal();
     });
 
-    adminContainer.querySelectorAll('[data-dir]').forEach((btn) => {
+    modal.querySelectorAll('[data-dir]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const idx = Number(btn.dataset.idx);
         const step = btn.dataset.dir === 'up' ? -1 : 1;
@@ -695,28 +786,25 @@ export async function renderSystemAdminPage(adminContainer, { payload, closeAdmi
         const tmp = list[idx];
         list[idx] = list[idx + step];
         list[idx + step] = tmp;
-        renderPanel();
+        drawModal();
       });
     });
 
-    adminContainer.querySelectorAll('[data-rm]').forEach((btn) => {
+    modal.querySelectorAll('[data-rm]').forEach((btn) => {
       btn.addEventListener('click', () => {
         meta[currentCol].options.splice(Number(btn.dataset.rm), 1);
-        renderPanel();
+        drawModal();
       });
     });
 
     document.getElementById('cfg-apply-btn').addEventListener('click', () => {
       syncCurrentDraftFromForm();
-      saveFieldMeta(meta);
-      if (typeof payload?.onMetaUpdated === 'function') {
-        payload.onMetaUpdated(meta);
+      if (typeof onApplied === 'function') {
+        onApplied(meta);
       }
-      const msg = document.getElementById('cfg-msg');
-      msg.className = 'msg ok';
-      msg.textContent = '已套用至員工清單';
+      closeModal();
     });
   }
 
-  renderPanel();
+  drawModal();
 }
