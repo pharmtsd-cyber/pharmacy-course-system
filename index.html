@@ -5,34 +5,36 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>亞東醫院藥學部｜課程簽到與學習歷程系統</title>
   <link rel="stylesheet" href="./css/app.css" />
+  <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 </head>
 <body>
-  <div class="wrap">
-    <section id="login-section" class="card hidden" style="max-width:420px; margin:40px auto;">
+  <!-- 未登入：登入畫面 -->
+  <div id="login-view" class="wrap hidden">
+    <section class="card" style="max-width:420px; margin:48px auto;">
       <h2 style="margin-top:0;">藥師系統登入</h2>
+      <p style="color:var(--muted); font-size:0.9rem;">請使用亞東醫院藥學部員工編號與密碼登入</p>
       <form id="login-form">
         <div class="form-group">
-          <label for="user_id">員工編號</label>
-          <input id="user_id" type="text" required placeholder="例如：31519" />
+          <label for="login-uid">員工編號</label>
+          <input id="login-uid" type="text" required placeholder="例如：31519" />
         </div>
         <div class="form-group">
-          <label for="password">密碼</label>
-          <input id="password" type="password" required placeholder="請輸入密碼" />
+          <label for="login-pwd">密碼</label>
+          <input id="login-pwd" type="password" required placeholder="請輸入密碼" />
         </div>
         <button type="submit" class="btn" style="width:100%;">登入系統</button>
         <div id="login-error" class="msg err"></div>
       </form>
     </section>
-
-    <section id="home-section" class="hidden">
-      <div class="card">
-        <h2 id="hero-title" style="margin-top:0;">亞東醫院藥學部｜課程簽到與學習歷程系統</h2>
-        <div id="hero-subtitle" style="color:var(--muted); margin-bottom:12px;"></div>
-        <div id="announcement-text" style="background:#f8fafc; padding:12px; border-radius:8px; white-space:pre-line;">載入中...</div>
-        <div id="public-announcement-list" style="margin-top:14px;"></div>
-      </div>
-    </section>
   </div>
-  <script type="module" src="./js/home.js"></script>
+
+  <!-- 已登入：固定導覽列 + 動態渲染內容區 -->
+  <div id="app-view" class="hidden">
+    <nav id="app-nav" class="app-nav"></nav>
+    <main id="page-container" class="wrap"></main>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
 </body>
 </html>
