@@ -15,42 +15,39 @@ import { renderCoursesPage } from './courses.js';
 import { renderCheckinPage } from './checkin.js';
 import { renderStatsPage } from './stats.js';
 import { renderAdminQrPage } from './admin-qr.js';
-import { renderSystemAdminPage, renderUserListAdminPane } from './system-admin.js';
+import { renderUserListAdminPane, renderSystemAdminPage } from './system-admin.js';
 
 const PAGES = {
   home: {
     code: '首',
     label: '首頁公告',
     renderDisplay: renderHomePage,
-    renderAdmin: null,
     adminOnly: false
   },
   courses: {
     code: '課',
     label: '課程行事曆',
     renderDisplay: renderCoursesPage,
-    renderAdmin: renderAdminQrPage,
+    renderDefaultAdmin: renderAdminQrPage,
     adminOnly: false
   },
   checkin: {
     code: '簽',
     label: '課程簽到',
     renderDisplay: renderCheckinPage,
-    renderAdmin: null,
     adminOnly: false
   },
   stats: {
     code: '統',
     label: '達成率統計',
     renderDisplay: renderStatsPage,
-    renderAdmin: null,
     adminOnly: false
   },
   users: {
     code: '員',
-    label: '人員與清單維護',
+    label: '人員清單維護',
     renderDisplay: renderUserListAdminPane,
-    renderAdmin: renderSystemAdminPage,
+    renderDefaultAdmin: renderSystemAdminPage,
     adminOnly: true
   }
 };
@@ -200,7 +197,7 @@ async function renderImpersonateBar(realUser, viewUser, onRefresh) {
     <div>
       ${isImpersonating
         ? `目前檢視 <strong>${viewUser.name}（${viewUser.user_id}）</strong> 的真實資料`
-        : `目前檢視自己的視角（桌機右側為維護區）`}
+        : `目前檢視自己的視角（點擊區塊維護按鈕可展開右側維護區）`}
     </div>
   `;
 
@@ -241,24 +238,43 @@ async function navigate(pageKey) {
   renderSidebar(targetKey, realUser, viewUser);
 
   const pageCfg = PAGES[targetKey];
-  const hasAdminPane = Boolean(canMaintain && pageCfg.renderAdmin);
   const gridEl = document.getElementById('workspace-grid');
   const displayEl = document.getElementById('display-pane');
   const adminEl = document.getElementById('admin-pane');
 
-  gridEl.classList.toggle('split-view', hasAdminPane);
-  adminEl.classList.toggle('hidden', !hasAdminPane);
+  let activeAdminRenderer = null;
+  let activeAdminPayload = null;
+
+  const setAdminPanel = async (rendererFn, payload = null) => {
+    if (!canMaintain || !rendererFn) {
+      activeAdminRenderer = null;
+      activeAdminPayload = null;
+      gridEl.classList.remove('split-view');
+      adminEl.classList.add('hidden');
+      adminEl.innerHTML = '';
+      return;
+    }
+    activeAdminRenderer = rendererFn;
+    activeAdminPayload = payload;
+    gridEl.classList.add('split-view');
+    adminEl.classList.remove('hidden');
+    adminEl.innerHTML = '<div class="card">載入維護面板中...</div>';
+    await rendererFn(adminEl, {
+      ...ctx,
+      payload,
+      closeAdmin: () => setAdminPanel(null, null)
+    });
+  };
+
+  const refreshDisplayOnly = async () => {
+    if (pageCfg.renderDisplay) {
+      await pageCfg.renderDisplay(displayEl, ctx);
+    }
+  };
 
   const refreshAll = async () => {
     await navigate(targetKey);
   };
-
-  await renderImpersonateBar(realUser, viewUser, refreshAll);
-
-  displayEl.innerHTML = '<div class="card">載入顯示畫面中...</div>';
-  if (hasAdminPane) {
-    adminEl.innerHTML = '<div class="card">載入維護頁面中...</div>';
-  }
 
   const ctx = {
     user: viewUser,
@@ -266,18 +282,24 @@ async function navigate(pageKey) {
     viewUser,
     canMaintain,
     navigate,
-    refreshDisplay: async () => {
-      if (pageCfg.renderDisplay) {
-        await pageCfg.renderDisplay(displayEl, { user: viewUser, realUser, viewUser, canMaintain, navigate, refreshDisplay: refreshAll });
-      }
-    }
+    openAdmin: setAdminPanel,
+    closeAdmin: () => setAdminPanel(null, null),
+    refreshDisplay: refreshDisplayOnly
   };
 
+  await renderImpersonateBar(realUser, viewUser, refreshAll);
+
+  // 預設先收合右側維護面板，只顯示左側顯示畫面
+  await setAdminPanel(null, null);
+
+  displayEl.innerHTML = '<div class="card">載入顯示畫面中...</div>';
   if (pageCfg.renderDisplay) {
     await pageCfg.renderDisplay(displayEl, ctx);
   }
-  if (hasAdminPane && pageCfg.renderAdmin) {
-    await pageCfg.renderAdmin(adminEl, ctx);
+
+  // 若切換頁面時有指定預設維護面板，可按需呼叫 ctx.openAdmin(...)
+  if (activeAdminRenderer) {
+    await activeAdminRenderer(adminEl, { ...ctx, payload: activeAdminPayload });
   }
 }
 
