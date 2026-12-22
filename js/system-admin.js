@@ -808,3 +808,36 @@ function openDropdownConfigModal(initialMeta, onApplied) {
 
   drawModal();
 }
+
+export async function renderSystemAdminPage(adminContainer, { payload, closeAdmin }) {
+  const initialMeta = payload?.fieldMeta ? JSON.parse(JSON.stringify(payload.fieldMeta)) : loadFieldMeta();
+
+  adminContainer.innerHTML = `
+    <section class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+        <h3 style="margin:0;">員工清單下拉式清單維護</h3>
+        <button type="button" id="adm-close-panel" class="btn btn-sm btn-secondary">關閉</button>
+      </div>
+      <p style="color:var(--muted); font-size:0.86rem; margin:0 0 12px;">
+        下拉式清單維護已改為彈窗操作，可設定欄位顯示名稱、是否使用下拉式選單寫入與選項排序。
+      </p>
+      <button type="button" id="btn-reopen-dd-modal" class="btn btn-sm">開啟下拉式清單維護彈窗</button>
+    </section>
+  `;
+
+  const triggerModal = () => {
+    openDropdownConfigModal(initialMeta, (nextMeta) => {
+      saveFieldMeta(nextMeta);
+      if (typeof payload?.onMetaUpdated === 'function') {
+        payload.onMetaUpdated(nextMeta);
+      }
+    });
+  };
+
+  document.getElementById('adm-close-panel')?.addEventListener('click', () => {
+    if (typeof closeAdmin === 'function') closeAdmin();
+  });
+  document.getElementById('btn-reopen-dd-modal')?.addEventListener('click', triggerModal);
+
+  triggerModal();
+}
