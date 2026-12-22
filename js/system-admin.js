@@ -32,13 +32,19 @@ function saveFieldDropdownConfigs(cfg) {
   localStorage.setItem('femh_user_field_dropdown_cfg', JSON.stringify(cfg || {}));
 }
 
-export async function renderUserListAdminPane(container) {
+// 顯示畫面：有維護權限的人會看到「新增」與每列「編輯」按鈕
+export async function renderUserListAdminPane(container, { canMaintain, openAdmin, refreshDisplay }) {
   const res = await apiFetch('/api/admin/users');
-  const users = res.ok ? (res.data.users || []) : [];
+  const users = res.ok ? (res.data?.users || []) : [];
+  const allowEdit = Boolean(canMaintain);
 
   container.innerHTML = `
     <section class="card">
-      <h2 style="margin-top:0;">員工清單（顯示畫面）</h2>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px; flex-wrap:wrap;">
+        <h2 style="margin:0;">員工清單</h2>
+        ${allowEdit ? `<button type="button" id="btn-add-user" class="btn btn-sm desktop-only">新增</button>` : ''}
+      </div>
+
       <div class="table-scroll">
         <table>
           <thead>
@@ -49,6 +55,7 @@ export async function renderUserListAdminPane(container) {
               <th>狀態</th>
               <th>能力</th>
               <th>管理權限</th>
+              ${allowEdit ? '<th class="desktop-only">操作</th>' : ''}
             </tr>
           </thead>
           <tbody>
@@ -60,42 +67,66 @@ export async function renderUserListAdminPane(container) {
                 <td>${u.status || '-'}</td>
                 <td>${u.prof_level || '-'}</td>
                 <td>${u.is_admin === '是' ? '是' : '否'}</td>
+                ${allowEdit ? `
+                  <td class="desktop-only">
+                    <button type="button" class="btn btn-sm btn-secondary" data-edit-user="${u.user_id}">編輯</button>
+                  </td>
+                ` : ''}
               </tr>
-            `).join('') || '<tr><td colspan="6">無人員資料</td></tr>'}
+            `).join('') || `<tr><td colspan="${allowEdit ? 7 : 6}">無人員資料</td></tr>`}
           </tbody>
         </table>
       </div>
     </section>
   `;
+
+  if (allowEdit) {
+    document.getElementById('btn-add-user')?.addEventListener('click', () => {
+      openAdmin(renderSystemAdminPage, { mode: 'new', userData: null, users, refreshDisplay });
+    });
+
+    container.querySelectorAll('[data-edit-user]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const picked = users.find((x) => x.user_id === btn.dataset.editUser) || null;
+        openAdmin(renderSystemAdminPage, { mode: 'edit', userData: picked, users, refreshDisplay });
+      });
+    });
+  }
 }
 
-export async function renderSystemAdminPage(container, { refreshDisplay }) {
-  let users = [];
+// 右側維護面板：由顯示畫面的「新增」或「編輯」按鈕叫出
+export async function renderSystemAdminPage(adminContainer, { payload, closeAdmin, refreshDisplay }) {
+  let users = payload?.users || [];
   let dropdownCfg = getFieldDropdownConfigs();
   let selectedFieldKey = ELIGIBLE_USER_FIELDS[0].key;
+  let draftOptions = [];
+  let currentEditUser = payload?.mode === 'edit' ? (payload?.userData || null) : null;
 
-  container.innerHTML = `
+  adminContainer.innerHTML = `
     <section class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
+        <h3 style="margin:0;">維護面板：人員清單與下拉式清單</h3>
+        <button type="button" id="adm-close-panel" class="btn btn-sm btn-secondary">關閉</button>
+      </div>
+
       <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
-        <button type="button" class="btn btn-sm" data-sys-tab="users">人員清單維護</button>
+        <button type="button" class="btn btn-sm" data-sys-tab="users">人員編輯</button>
         <button type="button" class="btn btn-sm btn-secondary" data-sys-tab="dropdowns">下拉式清單維護（員工清單）</button>
       </div>
 
-      <!-- 分頁 1：人員清單維護（無密碼欄位、無刪除按鈕） -->
       <div id="sys-tab-users">
-        <h3 style="margin-top:0;">新增 / 編輯人員</h3>
         <form id="sys-user-form" class="grid-2">
-          <input id="su-is-new" type="hidden" value="1" />
+          <input id="su-is-new" type="hidden" value="${currentEditUser ? '0' : '1'}" />
           <div class="form-group">
             <label>員工編號 *</label>
-            <input id="su-id" type="text" required placeholder="例如：93397" />
+            <input id="su-id" type="text" required ${currentEditUser ? 'readonly' : ''} value="${currentEditUser?.user_id || ''}" />
           </div>
           <div class="form-group">
             <label>姓名 *</label>
-            <input id="su-name" type="text" required />
+            <input id="su-name" type="text" required value="${(currentEditUser?.name || '').replace(/"/g, '&quot;')}" />
           </div>
           <div class="form-group">
-            <label>預設密碼（留空則以員工編號為預設密碼；不顯示現有密碼）</label>
+            <label>預設密碼（留空預設同員編；不顯示現有密碼）</label>
             <input id="su-init-pwd" type="password" placeholder="留空預設同員工編號" />
           </div>
           <div class="form-group">
@@ -128,27 +159,23 @@ export async function renderSystemAdminPage(container, { refreshDisplay }) {
           </div>
           <div class="form-group">
             <label>到職日 (join_date)</label>
-            <input id="su-join" type="date" />
+            <input id="su-join" type="date" value="${currentEditUser?.join_date || ''}" />
           </div>
           <div class="form-group">
             <label>離職日 (leave_date)</label>
-            <input id="su-leave" type="date" />
+            <input id="su-leave" type="date" value="${currentEditUser?.leave_date || ''}" />
           </div>
           <div class="form-group" style="grid-column:1 / -1; display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="submit" class="btn btn-sm">儲存人員</button>
-            <button type="button" id="su-clear" class="btn btn-sm btn-secondary">清空為新增</button>
+            <button type="submit" class="btn btn-sm btn-success">儲存人員</button>
+            <button type="button" id="su-clear" class="btn btn-sm btn-secondary">切回新增</button>
+            ${currentEditUser ? `<button type="button" id="su-reset-pwd" class="btn btn-sm btn-secondary">重設密碼為預設值</button>` : ''}
             <span id="su-msg" class="msg" style="margin:0; align-self:center;"></span>
           </div>
         </form>
-
-        <h3 style="margin:18px 0 6px;">人員清單（不可刪除，重設密碼一鍵回到員工編號）</h3>
-        <div id="sys-user-table" class="table-scroll">載入中...</div>
       </div>
 
-      <!-- 分頁 2：下拉式清單維護 -> 員工清單分類 -->
       <div id="sys-tab-dropdowns" class="hidden">
-        <h3 style="margin-top:0;">下拉式清單維護 — 員工清單</h3>
-        <p style="color:var(--muted); font-size:0.85rem; margin-top:0;">
+        <p style="color:var(--muted); font-size:0.84rem; margin-top:0;">
           已限制 <code>user_id</code>、<code>password</code>、<code>is_admin</code>、<code>email</code>、<code>last_seen_in_group</code>、<code>last_sync_at</code>、<code>updated_at</code> 不可設為下拉選單。
         </p>
 
@@ -167,7 +194,7 @@ export async function renderSystemAdminPage(container, { refreshDisplay }) {
         </div>
 
         <div style="display:flex; gap:8px; margin-bottom:10px;">
-          <input id="dd-new-opt" type="text" placeholder="新增選項值（例如：急診藥局、在職、P2）" />
+          <input id="dd-new-opt" type="text" placeholder="新增選項值" />
           <button type="button" id="dd-add-opt" class="btn btn-sm">新增選項</button>
         </div>
 
@@ -179,6 +206,8 @@ export async function renderSystemAdminPage(container, { refreshDisplay }) {
       </div>
     </section>
   `;
+
+  document.getElementById('adm-close-panel').addEventListener('click', closeAdmin);
 
   function renderFieldControl(wrapId, fieldKey, defaultValue = '') {
     const wrap = document.getElementById(wrapId);
@@ -204,75 +233,9 @@ export async function renderSystemAdminPage(container, { refreshDisplay }) {
   }
 
   function getFieldVal(fieldKey) {
-    const el = container.querySelector(`[data-field="${fieldKey}"]`);
+    const el = adminContainer.querySelector(`[data-field="${fieldKey}"]`);
     return el ? String(el.value || '').trim() : '';
   }
-
-  async function loadUsers() {
-    const res = await apiFetch('/api/admin/users');
-    if (!res.ok) return;
-    users = res.data.users || [];
-
-    document.getElementById('sys-user-table').innerHTML = `
-      <table>
-        <thead>
-          <tr>
-            <th>員編</th>
-            <th>姓名</th>
-            <th>單位</th>
-            <th>狀態</th>
-            <th>能力</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${users.map((u) => `
-            <tr>
-              <td><strong>${u.user_id}</strong></td>
-              <td>${u.name}</td>
-              <td>${u.department || '-'}</td>
-              <td>${u.status || '-'}</td>
-              <td>${u.prof_level || '-'}</td>
-              <td style="display:flex; gap:6px;">
-                <button type="button" class="btn btn-sm btn-secondary" data-edit-u="${u.user_id}">編輯</button>
-                <button type="button" class="btn btn-sm btn-secondary" data-reset-pwd="${u.user_id}">重設密碼</button>
-              </td>
-            </tr>
-          `).join('') || '<tr><td colspan="6">無人員資料</td></tr>'}
-        </tbody>
-      </table>
-    `;
-
-    container.querySelectorAll('[data-edit-u]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const u = users.find((x) => x.user_id === btn.dataset.editU);
-        if (!u) return;
-        document.getElementById('su-is-new').value = '0';
-        document.getElementById('su-id').value = u.user_id;
-        document.getElementById('su-id').readOnly = true;
-        document.getElementById('su-name').value = u.name || '';
-        document.getElementById('su-init-pwd').value = '';
-        document.getElementById('su-join').value = u.join_date || '';
-        document.getElementById('su-leave').value = u.leave_date || '';
-        refreshUserFormInputs(u);
-      });
-    });
-
-    container.querySelectorAll('[data-reset-pwd]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const uid = btn.dataset.resetPwd;
-        if (!confirm(`確定將 ${uid} 的密碼重設為預設值（${uid}）嗎？`)) return;
-        const r = await apiFetch('/api/admin/users/reset-password', {
-          method: 'POST',
-          body: JSON.stringify({ user_id: uid })
-        });
-        alert(r.ok ? `已將 ${uid} 密碼重設為預設值` : (r.data?.error || '重設失敗'));
-      });
-    });
-  }
-
-  // 下拉清單維護邏輯
-  let draftOptions = [];
 
   function loadDraftForField(fieldKey) {
     if (FORBIDDEN_USER_FIELDS.has(fieldKey)) return;
@@ -322,20 +285,18 @@ export async function renderSystemAdminPage(container, { refreshDisplay }) {
     });
   }
 
-  container.querySelectorAll('[data-sys-tab]').forEach((btn) => {
+  adminContainer.querySelectorAll('[data-sys-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const tab = btn.dataset.sysTab;
       document.getElementById('sys-tab-users').classList.toggle('hidden', tab !== 'users');
       document.getElementById('sys-tab-dropdowns').classList.toggle('hidden', tab !== 'dropdowns');
-      container.querySelector('[data-sys-tab="users"]').className = tab === 'users' ? 'btn btn-sm' : 'btn btn-sm btn-secondary';
-      container.querySelector('[data-sys-tab="dropdowns"]').className = tab === 'dropdowns' ? 'btn btn-sm' : 'btn btn-sm btn-secondary';
+      adminContainer.querySelector('[data-sys-tab="users"]').className = tab === 'users' ? 'btn btn-sm' : 'btn btn-sm btn-secondary';
+      adminContainer.querySelector('[data-sys-tab="dropdowns"]').className = tab === 'dropdowns' ? 'btn btn-sm' : 'btn btn-sm btn-secondary';
       if (tab === 'dropdowns') loadDraftForField(selectedFieldKey);
     });
   });
 
-  document.getElementById('dd-field-select').addEventListener('change', (e) => {
-    loadDraftForField(e.target.value);
-  });
+  document.getElementById('dd-field-select').addEventListener('change', (e) => loadDraftForField(e.target.value));
 
   document.getElementById('dd-add-opt').addEventListener('click', () => {
     const val = document.getElementById('dd-new-opt').value.trim();
@@ -367,17 +328,29 @@ export async function renderSystemAdminPage(container, { refreshDisplay }) {
   });
 
   document.getElementById('su-clear').addEventListener('click', () => {
+    currentEditUser = null;
     document.getElementById('sys-user-form').reset();
     document.getElementById('su-is-new').value = '1';
     document.getElementById('su-id').readOnly = false;
     refreshUserFormInputs();
   });
 
+  document.getElementById('su-reset-pwd')?.addEventListener('click', async () => {
+    if (!currentEditUser?.user_id) return;
+    const uid = currentEditUser.user_id;
+    if (!confirm(`確定將 ${uid} 的密碼重設為預設值（${uid}）嗎？`)) return;
+    const r = await apiFetch('/api/admin/users/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ user_id: uid })
+    });
+    alert(r.ok ? `已將 ${uid} 密碼重設為預設值` : (r.data?.error || '重設失敗'));
+  });
+
   document.getElementById('sys-user-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const uid = document.getElementById('su-id').value.trim().toUpperCase();
     const initPwd = document.getElementById('su-init-pwd').value;
-    const payload = {
+    const payloadBody = {
       is_new: document.getElementById('su-is-new').value === '1',
       user_id: uid,
       name: document.getElementById('su-name').value.trim(),
@@ -395,22 +368,18 @@ export async function renderSystemAdminPage(container, { refreshDisplay }) {
 
     const res = await apiFetch('/api/admin/users/save', {
       method: 'POST',
-      body: JSON.stringify(payload)
+      body: JSON.stringify(payloadBody)
     });
 
     const msg = document.getElementById('su-msg');
     msg.className = res.ok ? 'msg ok' : 'msg err';
     msg.textContent = res.ok ? (res.data?.message || '已儲存人員') : (res.data?.error || '儲存失敗');
     if (res.ok) {
-      document.getElementById('sys-user-form').reset();
-      document.getElementById('su-is-new').value = '1';
-      document.getElementById('su-id').readOnly = false;
-      refreshUserFormInputs();
-      await loadUsers();
       if (typeof refreshDisplay === 'function') await refreshDisplay();
+      const latestRes = await apiFetch('/api/admin/users');
+      if (latestRes.ok) users = latestRes.data?.users || [];
     }
   });
 
-  refreshUserFormInputs();
-  await loadUsers();
+  refreshUserFormInputs(currentEditUser || {});
 }
