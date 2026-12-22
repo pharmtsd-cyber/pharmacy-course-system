@@ -19,50 +19,63 @@ import { renderUserListAdminPane, renderSystemAdminPage } from './system-admin.j
 
 const PAGES = {
   home: {
-    code: '首',
+    icon: '📢',
     label: '首頁公告',
     renderDisplay: renderHomePage,
     adminOnly: false
   },
   courses: {
-    code: '課',
+    icon: '📅',
     label: '課程行事曆',
     renderDisplay: renderCoursesPage,
-    renderDefaultAdmin: renderAdminQrPage,
     adminOnly: false
   },
   checkin: {
-    code: '簽',
+    icon: '📍',
     label: '課程簽到',
     renderDisplay: renderCheckinPage,
     adminOnly: false
   },
   stats: {
-    code: '統',
+    icon: '📊',
     label: '達成率統計',
     renderDisplay: renderStatsPage,
     adminOnly: false
   },
   users: {
-    code: '員',
+    icon: '👥',
     label: '人員清單維護',
     renderDisplay: renderUserListAdminPane,
-    renderDefaultAdmin: renderSystemAdminPage,
     adminOnly: true
   }
 };
 
-function renderSidebar(activeKey, realUser, viewUser) {
+let cachedAllUsers = [];
+
+async function ensureAllUsersIfNeeded(canMaintain) {
+  if (!canMaintain) return [];
+  if (cachedAllUsers.length > 0) return cachedAllUsers;
+  const res = await apiFetch('/api/admin/users');
+  if (res.ok && Array.isArray(res.data?.users)) {
+    cachedAllUsers = res.data.users;
+  }
+  return cachedAllUsers;
+}
+
+function renderSidebar(activeKey, realUser, viewUser, allUsers, onRefresh) {
   const canMaintain = canMaintainSystem(realUser);
   const collapsed = isSidebarCollapsed();
   const sidebarEl = document.getElementById('app-sidebar');
   sidebarEl.classList.toggle('collapsed', collapsed);
 
+  const imp = getImpersonatedUser();
+  const isImpersonating = Boolean(imp && imp.user_id && imp.user_id !== realUser.user_id);
+
   const linksHtml = Object.entries(PAGES)
     .filter(([, cfg]) => !cfg.adminOnly || canMaintain)
     .map(([key, cfg]) => `
       <a href="#${key}" class="app-nav-link ${key === activeKey ? 'active' : ''}" data-page="${key}" title="${cfg.label}">
-        <span class="nav-badge">${cfg.code}</span>
+        <span class="nav-badge">${cfg.icon}</span>
         <span class="nav-label">${cfg.label}</span>
       </a>
     `)
@@ -85,15 +98,27 @@ function renderSidebar(activeKey, realUser, viewUser) {
     <div class="app-user-box">
       <div class="user-meta-text" style="font-weight:700; color:var(--text);">${realUser.name}（${realUser.user_id}）</div>
       <div class="user-meta-text">${realUser.department || '藥學部'}${canMaintain ? '｜維護權限' : ''}</div>
-      ${viewUser && viewUser.user_id !== realUser.user_id
-        ? `<div class="user-meta-text" style="color:var(--warn); font-weight:700;">檢視視角：${viewUser.name}（${viewUser.user_id}）</div>`
-        : ''}
+
+      ${canMaintain ? `
+        <div class="user-meta-text" style="background:#fef3c7; border:1px solid #f59e0b; border-radius:8px; padding:8px; color:#78350f;">
+          <div style="font-weight:700; margin-bottom:4px;">切換視角（模糊搜尋）</div>
+          <input id="imp-search-input" type="text" placeholder="輸入姓名或員編篩選..." style="padding:5px 7px; font-size:0.8rem; margin-bottom:6px;" />
+          <select id="imp-user-select" style="padding:5px 7px; font-size:0.8rem;"></select>
+          ${isImpersonating
+            ? `<div style="margin-top:6px; display:flex; justify-content:space-between; align-items:center; gap:4px;">
+                 <span>檢視：<strong>${viewUser.name}</strong></span>
+                 <button type="button" id="imp-back-self" class="btn btn-sm btn-secondary" style="padding:2px 6px; font-size:0.74rem;">回自己</button>
+               </div>`
+            : ''}
+        </div>
+      ` : ''}
+
       <button type="button" id="btn-change-pwd" class="btn btn-sm btn-secondary">
-        <span class="nav-badge" style="width:18px; height:18px; font-size:0.7rem;">密</span>
+        <span class="nav-badge" style="width:18px; height:18px; font-size:0.72rem; background:transparent; color:#fff;">🔑</span>
         <span class="nav-label">變更密碼</span>
       </button>
       <button type="button" id="btn-logout" class="btn btn-sm btn-danger">
-        <span class="nav-badge" style="width:18px; height:18px; font-size:0.7rem;">出</span>
+        <span class="nav-badge" style="width:18px; height:18px; font-size:0.72rem; background:transparent; color:#fff;">🚪</span>
         <span class="nav-label">登出</span>
       </button>
     </div>
@@ -101,7 +126,7 @@ function renderSidebar(activeKey, realUser, viewUser) {
 
   document.getElementById('btn-toggle-sidebar').addEventListener('click', () => {
     setSidebarCollapsed(!isSidebarCollapsed());
-    renderSidebar(activeKey, realUser, viewUser);
+    renderSidebar(activeKey, realUser, viewUser, allUsers, onRefresh);
   });
 
   document.getElementById('btn-change-pwd').addEventListener('click', () => {
@@ -113,6 +138,41 @@ function renderSidebar(activeKey, realUser, viewUser) {
     location.hash = '';
     location.reload();
   });
+
+  if (canMaintain) {
+    const searchInput = document.getElementById('imp-search-input');
+    const sel = document.getElementById('imp-user-select');
+
+    const populateOptions = (keyword = '') => {
+      const kw = keyword.trim().toLowerCase();
+      const list = allUsers.filter((u) => {
+        if (!kw) return true;
+        return `${u.name || ''} ${u.user_id || ''} ${u.department || ''}`.toLowerCase().includes(kw);
+      });
+      sel.innerHTML = list.length
+        ? list.map((u) => `<option value="${u.user_id}" ${u.user_id === viewUser.user_id ? 'selected' : ''}>${u.name}（${u.user_id}）</option>`).join('')
+        : `<option value="${viewUser.user_id}">${viewUser.name}（${viewUser.user_id}）</option>`;
+    };
+
+    populateOptions('');
+    searchInput.addEventListener('input', (e) => populateOptions(e.target.value));
+
+    sel.addEventListener('change', async () => {
+      const pickedId = sel.value;
+      if (pickedId === realUser.user_id) {
+        setImpersonatedUser(null);
+      } else {
+        const picked = allUsers.find((x) => x.user_id === pickedId) || { user_id: pickedId, name: pickedId };
+        setImpersonatedUser(picked);
+      }
+      await onRefresh();
+    });
+
+    document.getElementById('imp-back-self')?.addEventListener('click', async () => {
+      setImpersonatedUser(null);
+      await onRefresh();
+    });
+  }
 }
 
 function openChangePasswordModal(realUser) {
@@ -175,57 +235,6 @@ function openChangePasswordModal(realUser) {
   });
 }
 
-async function renderImpersonateBar(realUser, viewUser, onRefresh) {
-  const barEl = document.getElementById('impersonate-bar');
-  if (!canMaintainSystem(realUser)) {
-    barEl.classList.add('hidden');
-    return;
-  }
-  barEl.classList.remove('hidden');
-
-  const imp = getImpersonatedUser();
-  const isImpersonating = Boolean(imp && imp.user_id && imp.user_id !== realUser.user_id);
-
-  barEl.innerHTML = `
-    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-      <span>視角切換：</span>
-      <select id="imp-user-select" style="width:auto; min-width:220px; padding:4px 8px;">
-        <option value="${realUser.user_id}">自己（${realUser.name} / ${realUser.user_id}）</option>
-      </select>
-      ${isImpersonating ? `<button type="button" id="imp-back-self" class="btn btn-sm btn-secondary">切回自己視角</button>` : ''}
-    </div>
-    <div>
-      ${isImpersonating
-        ? `目前檢視 <strong>${viewUser.name}（${viewUser.user_id}）</strong> 的真實資料`
-        : `目前檢視自己的視角（點擊區塊維護按鈕可展開右側維護區）`}
-    </div>
-  `;
-
-  const sel = document.getElementById('imp-user-select');
-  const uRes = await apiFetch('/api/admin/users');
-  if (uRes.ok && Array.isArray(uRes.data.users)) {
-    sel.innerHTML = uRes.data.users
-      .map((u) => `<option value="${u.user_id}" ${u.user_id === viewUser.user_id ? 'selected' : ''}>${u.name}（${u.user_id}｜${u.department || ''}）</option>`)
-      .join('');
-  }
-
-  sel.addEventListener('change', async () => {
-    const pickedId = sel.value;
-    if (pickedId === realUser.user_id) {
-      setImpersonatedUser(null);
-    } else {
-      const picked = (uRes.data?.users || []).find((x) => x.user_id === pickedId) || { user_id: pickedId, name: pickedId };
-      setImpersonatedUser(picked);
-    }
-    await onRefresh();
-  });
-
-  document.getElementById('imp-back-self')?.addEventListener('click', async () => {
-    setImpersonatedUser(null);
-    await onRefresh();
-  });
-}
-
 async function navigate(pageKey) {
   const realUser = getUser();
   if (!realUser) return;
@@ -234,8 +243,8 @@ async function navigate(pageKey) {
   let targetKey = PAGES[pageKey] ? pageKey : 'home';
   if (PAGES[targetKey].adminOnly && !canMaintain) targetKey = 'home';
 
+  const allUsers = await ensureAllUsersIfNeeded(canMaintain);
   const viewUser = getEffectiveViewUser();
-  renderSidebar(targetKey, realUser, viewUser);
 
   const pageCfg = PAGES[targetKey];
   const gridEl = document.getElementById('workspace-grid');
@@ -273,6 +282,7 @@ async function navigate(pageKey) {
   };
 
   const refreshAll = async () => {
+    cachedAllUsers = [];
     await navigate(targetKey);
   };
 
@@ -284,22 +294,17 @@ async function navigate(pageKey) {
     navigate,
     openAdmin: setAdminPanel,
     closeAdmin: () => setAdminPanel(null, null),
-    refreshDisplay: refreshDisplayOnly
+    refreshDisplay: refreshDisplayOnly,
+    refreshAll
   };
 
-  await renderImpersonateBar(realUser, viewUser, refreshAll);
+  renderSidebar(targetKey, realUser, viewUser, allUsers, refreshAll);
 
-  // 預設先收合右側維護面板，只顯示左側顯示畫面
   await setAdminPanel(null, null);
 
   displayEl.innerHTML = '<div class="card">載入顯示畫面中...</div>';
   if (pageCfg.renderDisplay) {
     await pageCfg.renderDisplay(displayEl, ctx);
-  }
-
-  // 若切換頁面時有指定預設維護面板，可按需呼叫 ctx.openAdmin(...)
-  if (activeAdminRenderer) {
-    await activeAdminRenderer(adminEl, { ...ctx, payload: activeAdminPayload });
   }
 }
 
@@ -340,11 +345,8 @@ function init() {
   document.getElementById('login-view').classList.add('hidden');
   document.getElementById('app-view').classList.remove('hidden');
 
-  const params = new URLSearchParams(location.search);
-  const initialPage = params.get('qr_token')
-    ? 'checkin'
-    : (location.hash.replace('#', '').split('?')[0] || 'home');
-  navigate(initialPage);
+  const key = location.hash.replace('#', '').split('?')[0] || 'home';
+  navigate(key);
 }
 
 init();
