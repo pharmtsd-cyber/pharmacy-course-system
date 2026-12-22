@@ -31,10 +31,18 @@ const FORBIDDEN_DROPDOWN_FIELDS = new Set([
 
 const LOCKED_AFTER_CREATE_FIELDS = new Set(['user_id', 'email']);
 const READONLY_SYSTEM_FIELDS = new Set(['last_seen_in_group', 'last_sync_at', 'updated_at']);
-
 const STORAGE_KEY_FIELD_META = 'femh_user_sheet_field_meta_v1';
 
-let activeMouseUpHandler = null;
+let globalMouseUpBound = false;
+let currentIsDragging = false;
+
+function ensureGlobalMouseUp() {
+  if (globalMouseUpBound) return;
+  globalMouseUpBound = true;
+  window.addEventListener('mouseup', () => {
+    currentIsDragging = false;
+  });
+}
 
 function defaultFieldMeta() {
   const meta = {};
@@ -71,6 +79,14 @@ function saveFieldMeta(meta) {
   localStorage.setItem(STORAGE_KEY_FIELD_META, JSON.stringify(meta));
 }
 
+function escapeHtmlAttr(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
 function cellKey(rowIdx, col) {
   return `${rowIdx}::${col}`;
 }
@@ -81,10 +97,12 @@ function parseCellKey(key) {
 }
 
 export async function renderUserListAdminPane(container, { canMaintain, refreshAll }) {
+  ensureGlobalMouseUp();
+
   const res = await apiFetch('/api/admin/users');
   const rawUsers = res.ok ? (res.data?.users || []) : [];
 
-  let rows = rawUsers.map((u) => {
+  const rows = rawUsers.map((u) => {
     const item = {};
     for (const col of USER_COLUMNS) {
       item[col] = u[col] ?? '';
@@ -97,14 +115,15 @@ export async function renderUserListAdminPane(container, { canMaintain, refreshA
   const persistedIds = new Set(
     rows.map((r) => String(r.user_id || '').trim().toUpperCase()).filter(Boolean)
   );
+
   let fieldMeta = loadFieldMeta();
-  let dirtyCells = new Set();
-  let invalidDropdownCells = new Set(); // 記錄貼上或填入不在下拉選項內的值
-  let selectedCells = new Set();
+  const dirtyCells = new Set();
+  const invalidDropdownCells = new Set();
+  const selectedCells = new Set();
   let anchorCell = null;
-  let isDragging = false;
   let editingCell = null;
   let statusNotice = '';
+  let isSaving = false;
 
   const allowEdit = Boolean(canMaintain);
 
@@ -125,13 +144,9 @@ export async function renderUserListAdminPane(container, { canMaintain, refreshA
       invalidDropdownCells.delete(k);
       return true;
     }
-    const allowed = fieldMeta[col].options;
-    const ok = allowed.includes(strVal);
-    if (!ok) {
-      invalidDropdownCells.add(k);
-    } else {
-      invalidDropdownCells.delete(k);
-    }
+    const ok = fieldMeta[col].options.includes(strVal);
+    if (!ok) invalidDropdownCells.add(k);
+    else invalidDropdownCells.delete(k);
     return ok;
   }
 
@@ -146,7 +161,7 @@ export async function renderUserListAdminPane(container, { canMaintain, refreshA
   }
 
   function isCellLocked(row, col) {
-    if (!allowEdit) return true;
+    if (!allowEdit || !row || row._deleted) return true;
     if (READONLY_SYSTEM_FIELDS.has(col)) return true;
     if (LOCKED_AFTER_CREATE_FIELDS.has(col)) {
       const uid = String(row.user_id || '').trim().toUpperCase();
@@ -157,15 +172,15 @@ export async function renderUserListAdminPane(container, { canMaintain, refreshA
     return false;
   }
 
-  function markDirty(rowIdx, col, hasValue = true) {
+  function markDirty(rowIdx, col, isDirty = true) {
     const k = cellKey(rowIdx, col);
-    if (hasValue) dirtyCells.add(k);
+    if (isDirty) dirtyCells.add(k);
     else dirtyCells.delete(k);
   }
 
   function selectSingleCell(rowIdx, colIdx) {
     const col = USER_COLUMNS[colIdx];
-    if (!col) return;
+    if (!col || !rows[rowIdx] || rows[rowIdx]._deleted) return;
     selectedCells.clear();
     selectedCells.add(cellKey(rowIdx, col));
     anchorCell = { rowIdx, colIdx };
@@ -178,6 +193,7 @@ export async function renderUserListAdminPane(container, { canMaintain, refreshA
     const maxC = Math.min(USER_COLUMNS.length - 1, Math.max(c1, c2));
     selectedCells.clear();
     for (let r = minR; r <= maxR; r++) {
+      if (rows[r]?._deleted) continue;
       for (let c = minC; c <= maxC; c++) {
         selectedCells.add(cellKey(r, USER_COLUMNS[c]));
       }
@@ -333,7 +349,7 @@ export async function renderUserListAdminPane(container, { canMaintain, refreshA
   }
 
   async function saveAllBatch() {
-    if (!allowEdit) return;
+    if (!allowEdit || isSaving) return;
     revalidateAllDropdownCells();
 
     if (invalidDropdownCells.size > 0) {
@@ -367,45 +383,53 @@ export async function renderUserListAdminPane(container, { canMaintain, refreshA
       }
     }
 
+    isSaving = true;
+    render();
+
     let savedCount = 0;
-    for (const { row } of batchItems) {
-      const uid = String(row.user_id || '').trim().toUpperCase();
-      const payload = {
-        is_new: Boolean(row._isNew && !persistedIds.has(uid)),
-        user_id: uid,
-        name: String(row.name || '').trim(),
-        email: String(row.email || '').trim(),
-        status: String(row.status || '').trim(),
-        department: String(row.department || '').trim(),
-        prof_level: String(row.prof_level || '').trim(),
-        info_level: String(row.info_level || '').trim(),
-        mgmt_role: String(row.mgmt_role || '').trim(),
-        student_role: String(row.student_role || '').trim(),
-        teacher_role: String(row.teacher_role || '').trim(),
-        is_admin: String(row.is_admin || '否').trim(),
-        join_date: String(row.join_date || '').trim(),
-        leave_date: String(row.leave_date || '').trim(),
-        password: uid
-      };
+    try {
+      for (const { row } of batchItems) {
+        const uid = String(row.user_id || '').trim().toUpperCase();
+        const payload = {
+          is_new: Boolean(row._isNew && !persistedIds.has(uid)),
+          user_id: uid,
+          name: String(row.name || '').trim(),
+          email: String(row.email || '').trim(),
+          status: String(row.status || '').trim(),
+          department: String(row.department || '').trim(),
+          prof_level: String(row.prof_level || '').trim(),
+          info_level: String(row.info_level || '').trim(),
+          mgmt_role: String(row.mgmt_role || '').trim(),
+          student_role: String(row.student_role || '').trim(),
+          teacher_role: String(row.teacher_role || '').trim(),
+          is_admin: String(row.is_admin || '否').trim(),
+          join_date: String(row.join_date || '').trim(),
+          leave_date: String(row.leave_date || '').trim(),
+          password: uid
+        };
 
-      const res = await apiFetch('/api/admin/users/save', {
-        method: 'POST',
-        body: JSON.stringify(payload)
-      });
-      if (!res.ok) {
-        alert(`儲存 ${uid} 失敗（已完成 ${savedCount} 筆）：${res.data?.error || '未知錯誤'}`);
-        return;
+        const res = await apiFetch('/api/admin/users/save', {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) {
+          alert(`儲存 ${uid} 失敗（已完成 ${savedCount} 筆）：${res.data?.error || '未知錯誤'}`);
+          return;
+        }
+        persistedIds.add(uid);
+        row._isNew = false;
+        savedCount += 1;
       }
-      persistedIds.add(uid);
-      row._isNew = false;
-      savedCount += 1;
-    }
 
-    dirtyCells.clear();
-    invalidDropdownCells.clear();
-    statusNotice = '';
-    alert(`批次存檔完成（共 ${savedCount} 筆）`);
-    if (typeof refreshAll === 'function') await refreshAll();
+      dirtyCells.clear();
+      invalidDropdownCells.clear();
+      statusNotice = '';
+      alert(`批次存檔完成（共 ${savedCount} 筆）`);
+      if (typeof refreshAll === 'function') await refreshAll();
+    } finally {
+      isSaving = false;
+      render();
+    }
   }
 
   function render() {
@@ -423,9 +447,9 @@ export async function renderUserListAdminPane(container, { canMaintain, refreshA
           </div>
           ${allowEdit ? `
             <div style="display:flex; gap:8px; flex-wrap:wrap;" class="desktop-only">
-              <button type="button" id="btn-add-excel-row" class="btn btn-sm btn-secondary">＋ 新增列</button>
-              <button type="button" id="btn-batch-save" class="btn btn-sm btn-success">存檔</button>
-              <button type="button" id="btn-open-dropdown-modal" class="btn btn-sm">下拉式清單維護</button>
+              <button type="button" id="btn-add-excel-row" class="btn btn-sm btn-secondary" ${isSaving ? 'disabled' : ''}>＋ 新增列</button>
+              <button type="button" id="btn-batch-save" class="btn btn-sm btn-success" ${isSaving ? 'disabled' : ''}>${isSaving ? '存檔中...' : '存檔'}</button>
+              <button type="button" id="btn-open-dropdown-modal" class="btn btn-sm" ${isSaving ? 'disabled' : ''}>下拉式清單維護</button>
             </div>
           ` : ''}
         </div>
@@ -436,7 +460,7 @@ export async function renderUserListAdminPane(container, { canMaintain, refreshA
           <table style="user-select:none;">
             <thead>
               <tr>
-                ${USER_COLUMNS.map((col) => `<th>${fieldMeta[col]?.label || col}</th>`).join('')}
+                ${USER_COLUMNS.map((col) => `<th>${escapeHtmlAttr(fieldMeta[col]?.label || col)}</th>`).join('')}
                 ${allowEdit ? '<th class="desktop-only">操作</th>' : ''}
               </tr>
             </thead>
@@ -470,15 +494,15 @@ export async function renderUserListAdminPane(container, { canMaintain, refreshA
                             <td data-r="${rIdx}" data-c="${cIdx}" style="background:${bg}; border:${borderStyle}; padding:2px;">
                               <select class="cell-editor" data-r="${rIdx}" data-col="${col}" style="padding:4px 6px; font-size:0.84rem;">
                                 <option value="">-- 請選擇 --</option>
-                                ${!hasCurrentInOpts && String(val) !== '' ? `<option value="${String(val).replace(/"/g, '&quot;')}" selected>${val}（不在選項內，請改選）</option>` : ''}
-                                ${opts.map((o) => `<option value="${String(o).replace(/"/g, '&quot;')}" ${o === String(val) ? 'selected' : ''}>${o}</option>`).join('')}
+                                ${!hasCurrentInOpts && String(val) !== '' ? `<option value="${escapeHtmlAttr(val)}" selected>${escapeHtmlAttr(val)}（不在選項內，請改選）</option>` : ''}
+                                ${opts.map((o) => `<option value="${escapeHtmlAttr(o)}" ${o === String(val) ? 'selected' : ''}>${escapeHtmlAttr(o)}</option>`).join('')}
                               </select>
                             </td>
                           `;
                         }
                         return `
                           <td data-r="${rIdx}" data-c="${cIdx}" style="background:${bg}; border:${borderStyle}; padding:2px;">
-                            <input class="cell-editor" type="text" data-r="${rIdx}" data-col="${col}" value="${String(val).replace(/"/g, '&quot;')}" style="padding:4px 6px; font-size:0.84rem;" />
+                            <input class="cell-editor" type="text" data-r="${rIdx}" data-col="${col}" value="${escapeHtmlAttr(val)}" style="padding:4px 6px; font-size:0.84rem;" />
                           </td>
                         `;
                       }
@@ -491,14 +515,14 @@ export async function renderUserListAdminPane(container, { canMaintain, refreshA
                         <td
                           data-r="${rIdx}"
                           data-c="${cIdx}"
-                          title="${tip}"
+                          title="${escapeHtmlAttr(tip)}"
                           style="background:${bg}; border:${borderStyle}; cursor:${locked ? 'not-allowed' : 'cell'}; color:${locked ? 'var(--muted)' : 'var(--text)'};"
-                        >${val === '' ? '-' : val}</td>
+                        >${val === '' ? '-' : escapeHtmlAttr(val)}</td>
                       `;
                     }).join('')}
                     ${allowEdit ? `
                       <td class="desktop-only" style="display:flex; gap:6px;">
-                        <button type="button" class="btn btn-sm btn-secondary" data-reset-pwd="${row.user_id || ''}">重置密碼</button>
+                        <button type="button" class="btn btn-sm btn-secondary" data-reset-pwd="${escapeHtmlAttr(row.user_id || '')}">重置密碼</button>
                         ${row._isNew ? `<button type="button" class="btn btn-sm btn-danger" data-rm-new-row="${rIdx}">移除列</button>` : ''}
                       </td>
                     ` : ''}
@@ -556,7 +580,10 @@ export async function renderUserListAdminPane(container, { canMaintain, refreshA
 
       td.addEventListener('mousedown', (e) => {
         if (e.button !== 0) return;
-        isDragging = true;
+        if (editingCell && (editingCell.rowIdx !== rIdx || editingCell.col !== col)) {
+          editingCell = null;
+        }
+        currentIsDragging = true;
         if (e.shiftKey && anchorCell) {
           selectRange(anchorCell.rowIdx, anchorCell.colIdx, rIdx, cIdx);
         } else {
@@ -567,12 +594,13 @@ export async function renderUserListAdminPane(container, { canMaintain, refreshA
       });
 
       td.addEventListener('mouseenter', () => {
-        if (!isDragging || !anchorCell) return;
+        if (!currentIsDragging || !anchorCell) return;
         selectRange(anchorCell.rowIdx, anchorCell.colIdx, rIdx, cIdx);
         render();
       });
 
       td.addEventListener('dblclick', () => {
+        currentIsDragging = false;
         if (isCellLocked(rows[rIdx], col)) return;
         editingCell = { rowIdx: rIdx, col };
         render();
@@ -580,14 +608,6 @@ export async function renderUserListAdminPane(container, { canMaintain, refreshA
         editor?.focus();
       });
     });
-
-    if (activeMouseUpHandler) {
-      window.removeEventListener('mouseup', activeMouseUpHandler);
-    }
-    activeMouseUpHandler = () => {
-      isDragging = false;
-    };
-    window.addEventListener('mouseup', activeMouseUpHandler);
 
     const editor = container.querySelector('.cell-editor');
     if (editor) {
@@ -611,7 +631,9 @@ export async function renderUserListAdminPane(container, { canMaintain, refreshA
       };
 
       editor.addEventListener('change', commitEditor);
-      editor.addEventListener('blur', commitEditor);
+      editor.addEventListener('blur', () => {
+        setTimeout(commitEditor, 80);
+      });
       editor.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
@@ -660,12 +682,11 @@ export async function renderUserListAdminPane(container, { canMaintain, refreshA
   render();
 }
 
-// 下拉式清單維護改為彈窗（Modal）
 function openDropdownConfigModal(initialMeta, onApplied) {
   const existing = document.getElementById('dropdown-config-modal');
   if (existing) existing.remove();
 
-  let meta = JSON.parse(JSON.stringify(initialMeta || defaultFieldMeta()));
+  const meta = JSON.parse(JSON.stringify(initialMeta || defaultFieldMeta()));
   let currentCol = USER_COLUMNS.find((c) => !FORBIDDEN_DROPDOWN_FIELDS.has(c)) || 'department';
 
   const modal = document.createElement('div');
@@ -704,13 +725,13 @@ function openDropdownConfigModal(initialMeta, onApplied) {
         <div class="form-group">
           <label for="cfg-col-select">選擇欄位</label>
           <select id="cfg-col-select">
-            ${USER_COLUMNS.map((c) => `<option value="${c}" ${c === currentCol ? 'selected' : ''}>${c}（目前顯示：${meta[c]?.label || c}）</option>`).join('')}
+            ${USER_COLUMNS.map((c) => `<option value="${c}" ${c === currentCol ? 'selected' : ''}>${c}（目前顯示：${escapeHtmlAttr(meta[c]?.label || c)}）</option>`).join('')}
           </select>
         </div>
 
         <div class="form-group">
           <label for="cfg-col-label">欄位顯示名稱</label>
-          <input id="cfg-col-label" type="text" value="${String(colMeta.label || currentCol).replace(/"/g, '&quot;')}" />
+          <input id="cfg-col-label" type="text" value="${escapeHtmlAttr(colMeta.label || currentCol)}" />
         </div>
 
         <div class="form-group">
@@ -735,7 +756,7 @@ function openDropdownConfigModal(initialMeta, onApplied) {
                       <button type="button" class="btn btn-sm btn-secondary" data-dir="up" data-idx="${idx}" ${idx === 0 ? 'disabled' : ''}>↑</button>
                       <button type="button" class="btn btn-sm btn-secondary" data-dir="down" data-idx="${idx}" ${idx === colMeta.options.length - 1 ? 'disabled' : ''}>↓</button>
                     </td>
-                    <td>${opt}</td>
+                    <td>${escapeHtmlAttr(opt)}</td>
                     <td><button type="button" class="btn btn-sm btn-danger" data-rm="${idx}">移除</button></td>
                   </tr>
                 `).join('') || '<tr><td colspan="3">尚無選項</td></tr>'}
@@ -745,7 +766,6 @@ function openDropdownConfigModal(initialMeta, onApplied) {
         </div>
 
         <div style="margin-top:14px; display:flex; gap:8px; justify-content:flex-end; align-items:center;">
-          <span id="cfg-msg" class="msg" style="margin:0;"></span>
           <button type="button" id="ddm-cancel" class="btn btn-sm btn-secondary">取消</button>
           <button type="button" id="cfg-apply-btn" class="btn btn-sm btn-success">套用設定</button>
         </div>
