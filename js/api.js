@@ -8,6 +8,7 @@ export function saveAuth(token, user) {
 export function clearAuth() {
   localStorage.removeItem(STORAGE_KEYS.token);
   localStorage.removeItem(STORAGE_KEYS.user);
+  localStorage.removeItem(STORAGE_KEYS.impersonateUser);
 }
 
 export function getToken() {
@@ -20,6 +21,48 @@ export function getUser() {
   } catch {
     return null;
   }
+}
+
+export function canMaintainSystem(user) {
+  if (!user) return false;
+  return (
+    String(user.is_admin || '').trim() === '是' ||
+    String(user.department || '').trim() === '藥學教育組' ||
+    Boolean(user.is_edu_admin) ||
+    Boolean(user.is_sys_admin)
+  );
+}
+
+export function getImpersonatedUser() {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_KEYS.impersonateUser) || 'null');
+  } catch {
+    return null;
+  }
+}
+
+export function setImpersonatedUser(targetUser) {
+  if (!targetUser) {
+    localStorage.removeItem(STORAGE_KEYS.impersonateUser);
+  } else {
+    localStorage.setItem(STORAGE_KEYS.impersonateUser, JSON.stringify(targetUser));
+  }
+}
+
+export function getEffectiveViewUser() {
+  const realUser = getUser();
+  if (!realUser) return null;
+  if (!canMaintainSystem(realUser)) return realUser;
+  const imp = getImpersonatedUser();
+  return imp && imp.user_id ? imp : realUser;
+}
+
+export function isSidebarCollapsed() {
+  return localStorage.getItem(STORAGE_KEYS.sidebarCollapsed) === '1';
+}
+
+export function setSidebarCollapsed(collapsed) {
+  localStorage.setItem(STORAGE_KEYS.sidebarCollapsed, collapsed ? '1' : '0');
 }
 
 export async function apiFetch(path, options = {}) {
