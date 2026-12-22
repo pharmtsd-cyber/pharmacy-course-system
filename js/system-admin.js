@@ -36,11 +36,7 @@ const STORAGE_KEY_FIELD_META = 'femh_user_sheet_field_meta_v1';
 function defaultFieldMeta() {
   const meta = {};
   for (const col of USER_COLUMNS) {
-    meta[col] = {
-      label: col,
-      useDropdown: false,
-      options: []
-    };
+    meta[col] = { label: col, useDropdown: false, options: [] };
   }
   return meta;
 }
@@ -68,7 +64,7 @@ function saveFieldMeta(meta) {
   localStorage.setItem(STORAGE_KEY_FIELD_META, JSON.stringify(meta));
 }
 
-function escapeAttr(str) {
+function esc(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
     .replace(/"/g, '&quot;')
@@ -76,26 +72,27 @@ function escapeAttr(str) {
     .replace(/>/g, '&gt;');
 }
 
-function cellKey(rowIdx, col) {
-  return `${rowIdx}::${col}`;
+function cellKey(rIdx, col) {
+  return `${rIdx}::${col}`;
 }
 
-function parseCellKey(key) {
-  const [r, col] = key.split('::');
-  return { rowIdx: Number(r), col };
-}
-
-export async function renderUserListAdminPane(container, { canMaintain, refreshAll }) {
+export async function renderUserListAdminPane(container, { canMaintain, user, realUser, refreshAll }) {
   const res = await apiFetch('/api/admin/users');
   const rawUsers = res.ok && Array.isArray(res.data?.users) ? res.data.users : [];
 
+  // 若能成功取得 /api/admin/users 且有 canMaintain（或後端已放行管理者），允許維護
+  const currentU = realUser || user || {};
+  const allowEdit = Boolean(
+    canMaintain ||
+    String(currentU.is_admin || '').trim() === '是' ||
+    String(currentU.department || '').trim() === '藥學教育組' ||
+    currentU.is_edu_admin ||
+    currentU.is_sys_admin
+  );
+
   const rows = rawUsers.map((u) => {
-    const item = {};
-    for (const col of USER_COLUMNS) {
-      item[col] = u[col] ?? '';
-    }
-    item._isNew = false;
-    item._deleted = false;
+    const item = { _isNew: false, _deleted: false };
+    for (const col of USER_COLUMNS) item[col] = u[col] ?? '';
     return item;
   });
 
@@ -105,179 +102,72 @@ export async function renderUserListAdminPane(container, { canMaintain, refreshA
 
   let fieldMeta = loadFieldMeta();
   const dirtyCells = new Set();
-  const invalidDropdownCells = new Set();
+  const invalidCells = new Set();
   const selectedCells = new Set();
-  let anchorCell = null;
-  let isDragging = false;
-  let editingCell = null;
-  let statusNotice = '';
-  let isSaving = false;
+  let noticeText = '';
+  let saving = false;
 
-  // 若權限欄位沒寫死「是」或「藥學教育組」，但能成功打通 /api/admin/users，也可視情況開放；此處維持原有判斷並加防呆
-  const allowEdit = Boolean(canMaintain);
-
-  function isDropdownField(col) {
+  function hasDropdown(col) {
     if (FORBIDDEN_DROPDOWN_FIELDS.has(col)) return false;
-    const cfg = fieldMeta[col];
-    return Boolean(cfg && cfg.useDropdown && Array.isArray(cfg.options) && cfg.options.length > 0);
+    const m = fieldMeta[col];
+    return Boolean(m && m.useDropdown && Array.isArray(m.options) && m.options.length > 0);
   }
 
-  function validateDropdownCell(rowIdx, col, val) {
-    const k = cellKey(rowIdx, col);
-    if (!isDropdownField(col)) {
-      invalidDropdownCells.delete(k);
-      return true;
-    }
-    const strVal = String(val ?? '').trim();
-    if (strVal === '') {
-      invalidDropdownCells.delete(k);
-      return true;
-    }
-    const ok = fieldMeta[col].options.includes(strVal);
-    if (!ok) invalidDropdownCells.add(k);
-    else invalidDropdownCells.delete(k);
-    return ok;
-  }
-
-  function revalidateAllDropdownCells() {
-    invalidDropdownCells.clear();
-    for (let r = 0; r < rows.length; r++) {
-      if (rows[r]._deleted) continue;
-      for (const col of USER_COLUMNS) {
-        validateDropdownCell(r, col, rows[r][col]);
-      }
-    }
-  }
-
-  function isCellLocked(row, col) {
+  function isLocked(row, col) {
     if (!allowEdit || !row || row._deleted) return true;
     if (READONLY_SYSTEM_FIELDS.has(col)) return true;
     if (LOCKED_AFTER_CREATE_FIELDS.has(col)) {
       const uid = String(row.user_id || '').trim().toUpperCase();
-      if (!row._isNew && uid && persistedIds.has(uid)) {
-        return true;
-      }
+      if (!row._isNew && uid && persistedIds.has(uid)) return true;
     }
     return false;
   }
 
-  function markDirty(rowIdx, col, isDirty = true) {
-    const k = cellKey(rowIdx, col);
-    if (isDirty) dirtyCells.add(k);
-    else dirtyCells.delete(k);
-  }
-
-  function selectSingleCell(rowIdx, colIdx) {
-    const col = USER_COLUMNS[colIdx];
-    if (!col || !rows[rowIdx] || rows[rowIdx]._deleted) return;
-    selectedCells.clear();
-    selectedCells.add(cellKey(rowIdx, col));
-    anchorCell = { rowIdx, colIdx };
-  }
-
-  function selectRange(r1, c1, r2, c2) {
-    const minR = Math.max(0, Math.min(r1, r2));
-    const maxR = Math.min(rows.length - 1, Math.max(r1, r2));
-    const minC = Math.max(0, Math.min(c1, c2));
-    const maxC = Math.min(USER_COLUMNS.length - 1, Math.max(c1, c2));
-    selectedCells.clear();
-    for (let r = minR; r <= maxR; r++) {
-      if (rows[r]?._deleted) continue;
-      for (let c = minC; c <= maxC; c++) {
-        selectedCells.add(cellKey(r, USER_COLUMNS[c]));
-      }
+  function checkCellValid(rIdx, col, val) {
+    const k = cellKey(rIdx, col);
+    if (!hasDropdown(col)) {
+      invalidCells.delete(k);
+      return true;
     }
+    const s = String(val ?? '').trim();
+    if (s === '') {
+      invalidCells.delete(k);
+      return true;
+    }
+    const ok = fieldMeta[col].options.includes(s);
+    if (!ok) invalidCells.add(k);
+    else invalidCells.delete(k);
+    return ok;
   }
 
-  function addNewRow() {
-    if (!allowEdit) return;
-    const newRow = { _isNew: true, _deleted: false };
-    for (const col of USER_COLUMNS) {
-      newRow[col] = '';
+  function checkAllCells() {
+    invalidCells.clear();
+    rows.forEach((r, rIdx) => {
+      if (r._deleted) return;
+      USER_COLUMNS.forEach((col) => checkCellValid(rIdx, col, r[col]));
+    });
+  }
+
+  function updateCellValue(rIdx, col, nextVal) {
+    const row = rows[rIdx];
+    if (!row || row._deleted || isLocked(row, col)) return;
+    if (String(row[col] ?? '') !== String(nextVal ?? '')) {
+      row[col] = nextVal;
+      dirtyCells.add(cellKey(rIdx, col));
     }
-    rows.push(newRow);
-    const newIdx = rows.length - 1;
-    selectSingleCell(newIdx, 0);
-    statusNotice = '';
+    checkCellValid(rIdx, col, nextVal);
+    noticeText = invalidCells.size > 0
+      ? '警示：有儲存格的值不在下拉式選單選項內（紅框標示），請修改至符合選項後再存檔'
+      : '';
     draw();
   }
 
-  function removeNewRow(rowIdx) {
-    const target = rows[rowIdx];
-    if (!target || !target._isNew) return;
-    target._deleted = true;
-    [...dirtyCells].forEach((k) => {
-      if (parseCellKey(k).rowIdx === rowIdx) dirtyCells.delete(k);
-    });
-    [...invalidDropdownCells].forEach((k) => {
-      if (parseCellKey(k).rowIdx === rowIdx) invalidDropdownCells.delete(k);
-    });
-    [...selectedCells].forEach((k) => {
-      if (parseCellKey(k).rowIdx === rowIdx) selectedCells.delete(k);
-    });
-    if (editingCell && editingCell.rowIdx === rowIdx) editingCell = null;
-    draw();
-  }
-
-  function deleteSelectedCellsValue() {
-    if (!allowEdit || selectedCells.size === 0) return;
-    let changed = false;
-    for (const k of selectedCells) {
-      const { rowIdx, col } = parseCellKey(k);
-      const row = rows[rowIdx];
-      if (!row || row._deleted || isCellLocked(row, col)) continue;
-      if (String(row[col] ?? '') !== '') {
-        row[col] = '';
-        markDirty(rowIdx, col, !row._isNew);
-        validateDropdownCell(rowIdx, col, '');
-        changed = true;
-      }
-    }
-    if (changed) {
-      statusNotice = '';
-      draw();
-    }
-  }
-
-  function copySelectedCells() {
-    if (selectedCells.size === 0) return;
-    const coords = [...selectedCells]
-      .map((k) => {
-        const { rowIdx, col } = parseCellKey(k);
-        return { rowIdx, colIdx: USER_COLUMNS.indexOf(col), col };
-      })
-      .filter((x) => x.colIdx >= 0 && rows[x.rowIdx] && !rows[x.rowIdx]._deleted);
-
-    if (!coords.length) return;
-    const minR = Math.min(...coords.map((x) => x.rowIdx));
-    const maxR = Math.max(...coords.map((x) => x.rowIdx));
-    const minC = Math.min(...coords.map((x) => x.colIdx));
-    const maxC = Math.max(...coords.map((x) => x.colIdx));
-
-    const lines = [];
-    for (let r = minR; r <= maxR; r++) {
-      if (rows[r]?._deleted) continue;
-      const vals = [];
-      for (let c = minC; c <= maxC; c++) {
-        const key = cellKey(r, USER_COLUMNS[c]);
-        vals.push(selectedCells.has(key) ? String(rows[r]?.[USER_COLUMNS[c]] ?? '') : '');
-      }
-      lines.push(vals.join('\t'));
-    }
-    navigator.clipboard?.writeText(lines.join('\n')).catch(() => {});
-  }
-
-  async function pasteToSelection(clipboardText) {
-    if (!allowEdit || selectedCells.size === 0) return;
-    let text = clipboardText;
-    if (typeof text !== 'string') {
-      try {
-        text = await navigator.clipboard.readText();
-      } catch {
-        return;
-      }
-    }
-    if (!text) return;
+  async function applyPasteMatrix(text) {
+    if (!allowEdit || !text) return;
+    const targetList = selectedCells.size > 0 ? [...selectedCells] : [cellKey(0, 'name')];
+    const parsed = targetList[0].split('::');
+    const startR = Number(parsed[0]);
+    const startC = Math.max(0, USER_COLUMNS.indexOf(parsed[1]));
 
     const matrix = text
       .replace(/\r\n/g, '\n')
@@ -288,162 +178,123 @@ export async function renderUserListAdminPane(container, { canMaintain, refreshA
 
     if (!matrix.length) return;
 
-    const coords = [...selectedCells]
-      .map((k) => {
-        const { rowIdx, col } = parseCellKey(k);
-        return { rowIdx, colIdx: USER_COLUMNS.indexOf(col) };
-      })
-      .filter((x) => x.colIdx >= 0);
-
-    if (!coords.length) return;
-    const startR = Math.min(...coords.map((x) => x.rowIdx));
-    const startC = Math.min(...coords.map((x) => x.colIdx));
-
-    const isSingleValue = matrix.length === 1 && matrix[0].length === 1;
-    if (isSingleValue && selectedCells.size > 1) {
+    if (matrix.length === 1 && matrix[0].length === 1 && selectedCells.size > 1) {
       const val = matrix[0][0];
       for (const k of selectedCells) {
-        const { rowIdx, col } = parseCellKey(k);
-        const row = rows[rowIdx];
-        if (!row || row._deleted || isCellLocked(row, col)) continue;
-        row[col] = val;
-        markDirty(rowIdx, col, true);
-        validateDropdownCell(rowIdx, col, val);
+        const [rStr, col] = k.split('::');
+        const rIdx = Number(rStr);
+        if (rows[rIdx] && !rows[rIdx]._deleted && !isLocked(rows[rIdx], col)) {
+          rows[rIdx][col] = val;
+          dirtyCells.add(k);
+          checkCellValid(rIdx, col, val);
+        }
       }
     } else {
       for (let dr = 0; dr < matrix.length; dr++) {
-        const targetR = startR + dr;
-        if (!rows[targetR]) {
-          const rObj = { _isNew: true, _deleted: false };
-          for (const col of USER_COLUMNS) rObj[col] = '';
-          rows.push(rObj);
+        const rIdx = startR + dr;
+        if (!rows[rIdx]) {
+          const newR = { _isNew: true, _deleted: false };
+          USER_COLUMNS.forEach((c) => { newR[c] = ''; });
+          rows.push(newR);
         }
         for (let dc = 0; dc < matrix[dr].length; dc++) {
-          const targetC = startC + dc;
-          if (targetC >= USER_COLUMNS.length) break;
-          const col = USER_COLUMNS[targetC];
-          if (isCellLocked(rows[targetR], col)) continue;
-          rows[targetR][col] = matrix[dr][dc];
-          markDirty(targetR, col, true);
-          validateDropdownCell(targetR, col, matrix[dr][dc]);
+          const cIdx = startC + dc;
+          if (cIdx >= USER_COLUMNS.length) break;
+          const col = USER_COLUMNS[cIdx];
+          if (!isLocked(rows[rIdx], col)) {
+            rows[rIdx][col] = matrix[dr][dc];
+            dirtyCells.add(cellKey(rIdx, col));
+            checkCellValid(rIdx, col, matrix[dr][dc]);
+          }
         }
       }
     }
 
-    editingCell = null;
-    statusNotice = invalidDropdownCells.size > 0
-      ? '警示：部分貼上內容不在下拉式選單選項內（紅框標示），請修改至符合選項後再存檔'
+    noticeText = invalidCells.size > 0
+      ? '警示：貼上內容有不符合下拉式選單選項的值（紅框標示），請修改至符合選項後再存檔'
       : '';
     draw();
   }
 
-  async function saveAllBatch() {
-    if (!allowEdit || isSaving) return;
-    revalidateAllDropdownCells();
-
-    if (invalidDropdownCells.size > 0) {
-      statusNotice = '警示：有欄位的值不在下拉式選單選項內（紅框標示），請修改至符合選項後才能存檔';
+  async function saveBatch() {
+    if (!allowEdit || saving) return;
+    checkAllCells();
+    if (invalidCells.size > 0) {
+      noticeText = '警示：有欄位的值不在下拉式選單選項內（紅框標示），請修改至符合選項後才能存檔';
       draw();
-      alert(statusNotice);
+      alert(noticeText);
       return;
     }
 
-    const dirtyRowIndices = new Set();
-    for (const k of dirtyCells) {
-      const { rowIdx } = parseCellKey(k);
-      dirtyRowIndices.add(rowIdx);
-    }
+    const dirtyRowSet = new Set();
+    dirtyCells.forEach((k) => dirtyRowSet.add(Number(k.split('::')[0])));
 
-    const batchItems = [...dirtyRowIndices]
-      .map((idx) => ({ idx, row: rows[idx] }))
-      .filter(({ row }) => row && !row._deleted && String(row.user_id || '').trim());
+    const targets = [...dirtyRowSet]
+      .map((idx) => rows[idx])
+      .filter((r) => r && !r._deleted && String(r.user_id || '').trim());
 
-    if (batchItems.length === 0) {
+    if (targets.length === 0) {
       alert('沒有需要存檔的修改資料（請確認已填寫 user_id）');
       return;
     }
 
-    for (const { row } of batchItems) {
-      const uid = String(row.user_id || '').trim().toUpperCase();
-      const name = String(row.name || '').trim();
-      if (!name) {
-        alert(`員工編號 ${uid} 尚未填寫姓名（name），請補齊後再存檔`);
+    for (const r of targets) {
+      if (!String(r.name || '').trim()) {
+        alert(`員工編號 ${String(r.user_id).trim()} 尚未填寫 name，請補齊後再存檔`);
         return;
       }
     }
 
-    isSaving = true;
+    saving = true;
     draw();
-
-    let savedCount = 0;
+    let okCount = 0;
     try {
-      for (const { row } of batchItems) {
-        const uid = String(row.user_id || '').trim().toUpperCase();
-        const payload = {
-          is_new: Boolean(row._isNew && !persistedIds.has(uid)),
+      for (const r of targets) {
+        const uid = String(r.user_id).trim().toUpperCase();
+        const body = {
+          is_new: Boolean(r._isNew && !persistedIds.has(uid)),
           user_id: uid,
-          name: String(row.name || '').trim(),
-          email: String(row.email || '').trim(),
-          status: String(row.status || '').trim(),
-          department: String(row.department || '').trim(),
-          prof_level: String(row.prof_level || '').trim(),
-          info_level: String(row.info_level || '').trim(),
-          mgmt_role: String(row.mgmt_role || '').trim(),
-          student_role: String(row.student_role || '').trim(),
-          teacher_role: String(row.teacher_role || '').trim(),
-          is_admin: String(row.is_admin || '否').trim(),
-          join_date: String(row.join_date || '').trim(),
-          leave_date: String(row.leave_date || '').trim(),
+          name: String(r.name || '').trim(),
+          email: String(r.email || '').trim(),
+          status: String(r.status || '').trim(),
+          department: String(r.department || '').trim(),
+          prof_level: String(r.prof_level || '').trim(),
+          info_level: String(r.info_level || '').trim(),
+          mgmt_role: String(r.mgmt_role || '').trim(),
+          student_role: String(r.student_role || '').trim(),
+          teacher_role: String(r.teacher_role || '').trim(),
+          is_admin: String(r.is_admin || '否').trim(),
+          join_date: String(r.join_date || '').trim(),
+          leave_date: String(r.leave_date || '').trim(),
           password: uid
         };
-
-        const res = await apiFetch('/api/admin/users/save', {
+        const resp = await apiFetch('/api/admin/users/save', {
           method: 'POST',
-          body: JSON.stringify(payload)
+          body: JSON.stringify(body)
         });
-        if (!res.ok) {
-          alert(`儲存 ${uid} 失敗（已完成 ${savedCount} 筆）：${res.data?.error || '未知錯誤'}`);
+        if (!resp.ok) {
+          alert(`儲存 ${uid} 失敗（已完成 ${okCount} 筆）：${resp.data?.error || '未知錯誤'}`);
           return;
         }
         persistedIds.add(uid);
-        row._isNew = false;
-        savedCount += 1;
+        r._isNew = false;
+        okCount += 1;
       }
 
       dirtyCells.clear();
-      invalidDropdownCells.clear();
-      statusNotice = '';
-      alert(`批次存檔完成（共 ${savedCount} 筆）`);
+      invalidCells.clear();
+      noticeText = '';
+      alert(`批次存檔完成（共 ${okCount} 筆）`);
       if (typeof refreshAll === 'function') await refreshAll();
     } finally {
-      isSaving = false;
+      saving = false;
       draw();
-    }
-  }
-
-  function commitActiveEditor(editorEl, restoreFocus = false) {
-    if (!editorEl) return;
-    const rIdx = Number(editorEl.dataset.r);
-    const col = editorEl.dataset.col;
-    const nextVal = editorEl.value;
-    if (rows[rIdx] && String(rows[rIdx][col] ?? '') !== nextVal) {
-      rows[rIdx][col] = nextVal;
-      markDirty(rIdx, col, true);
-    }
-    validateDropdownCell(rIdx, col, nextVal);
-    editingCell = null;
-    statusNotice = invalidDropdownCells.size > 0
-      ? '警示：有欄位的值不在下拉式選單選項內（紅框標示），請修改至符合選項後再存檔'
-      : '';
-    draw();
-    if (restoreFocus) {
-      container.querySelector('#excel-grid-wrap')?.focus();
     }
   }
 
   function draw() {
     fieldMeta = loadFieldMeta();
-    revalidateAllDropdownCells();
+    checkAllCells();
 
     container.innerHTML = `
       <section class="card">
@@ -451,25 +302,27 @@ export async function renderUserListAdminPane(container, { canMaintain, refreshA
           <div>
             <h2 style="margin:0;">員工清單維護</h2>
             <div style="font-size:0.8rem; color:var(--muted); margin-top:2px;">
-              雙擊儲存格依欄位設定進行下拉選擇或直接輸入；黃底為已修改；紅框為不在下拉選項內；user_id 與 email 建立後不可再修改。
+              黃底為已修改；紅框為不在下拉選項內；user_id 與 email 建立後不可修改；按 Delete 可清除勾選/選取儲存格。
             </div>
           </div>
           ${allowEdit ? `
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <button type="button" data-action="add-row" class="btn btn-sm btn-secondary" ${isSaving ? 'disabled' : ''}>＋ 新增列</button>
-              <button type="button" data-action="batch-save" class="btn btn-sm btn-success" ${isSaving ? 'disabled' : ''}>${isSaving ? '存檔中...' : '存檔'}</button>
-              <button type="button" data-action="open-dropdown-modal" class="btn btn-sm" ${isSaving ? 'disabled' : ''}>下拉式清單維護</button>
+              <button type="button" id="btn-add-row" class="btn btn-sm btn-secondary" ${saving ? 'disabled' : ''}>＋ 新增列</button>
+              <button type="button" id="btn-clear-selected" class="btn btn-sm btn-secondary" ${saving ? 'disabled' : ''}>刪除選取內容</button>
+              <button type="button" id="btn-save-batch" class="btn btn-sm btn-success" ${saving ? 'disabled' : ''}>${saving ? '存檔中...' : '存檔'}</button>
+              <button type="button" id="btn-open-dd-modal" class="btn btn-sm" ${saving ? 'disabled' : ''}>下拉式清單維護</button>
             </div>
           ` : ''}
         </div>
 
-        ${statusNotice ? `<div class="msg err" style="margin-bottom:10px;">${escapeAttr(statusNotice)}</div>` : ''}
+        ${noticeText ? `<div class="msg err" style="margin-bottom:10px;">${esc(noticeText)}</div>` : ''}
 
-        <div id="excel-grid-wrap" class="table-scroll" tabindex="0">
-          <table style="user-select:none;">
+        <div class="table-scroll">
+          <table>
             <thead>
               <tr>
-                ${USER_COLUMNS.map((col) => `<th>${escapeAttr(fieldMeta[col]?.label || col)}</th>`).join('')}
+                ${allowEdit ? '<th>選取</th>' : ''}
+                ${USER_COLUMNS.map((col) => `<th>${esc(fieldMeta[col]?.label || col)}</th>`).join('')}
                 ${allowEdit ? '<th>操作</th>' : ''}
               </tr>
             </thead>
@@ -478,223 +331,161 @@ export async function renderUserListAdminPane(container, { canMaintain, refreshA
                 if (row._deleted) return '';
                 return `
                   <tr>
-                    ${USER_COLUMNS.map((col, cIdx) => {
+                    ${allowEdit ? `
+                      <td><input type="checkbox" class="row-pick-all" data-r="${rIdx}" style="width:auto;" /></td>
+                    ` : ''}
+                    ${USER_COLUMNS.map((col) => {
                       const k = cellKey(rIdx, col);
                       const isDirty = dirtyCells.has(k);
-                      const isInvalid = invalidDropdownCells.has(k);
-                      const isSelected = selectedCells.has(k);
-                      const locked = isCellLocked(row, col);
-                      const isEditing = editingCell && editingCell.rowIdx === rIdx && editingCell.col === col;
-                      const val = row[col] ?? '';
-                      const isDD = isDropdownField(col);
+                      const isInvalid = invalidCells.has(k);
+                      const isSel = selectedCells.has(k);
+                      const locked = isLocked(row, col);
+                      const val = String(row[col] ?? '');
+                      const bg = isInvalid ? '#fee2e2' : (isDirty ? '#fef08a' : (locked ? '#f8fafc' : '#ffffff'));
+                      const border = isInvalid ? '2px solid #dc2626' : (isSel ? '2px solid #0284c7' : '1px solid var(--border)');
 
-                      const bg = isInvalid
-                        ? '#fee2e2'
-                        : (isDirty ? '#fef08a' : (isSelected ? '#dbeafe' : (locked ? '#f8fafc' : '#ffffff')));
-                      const borderStyle = isInvalid
-                        ? '2px solid #dc2626'
-                        : (isSelected ? '2px solid #0284c7' : '1px solid var(--border)');
+                      if (locked) {
+                        return `<td style="background:${bg}; border:${border}; color:var(--muted);">${val === '' ? '-' : esc(val)}</td>`;
+                      }
 
-                      if (isEditing && !locked) {
-                        if (isDD) {
-                          const opts = fieldMeta[col].options;
-                          const hasCurrentInOpts = opts.includes(String(val));
-                          return `
-                            <td data-r="${rIdx}" data-c="${cIdx}" style="background:${bg}; border:${borderStyle}; padding:2px;">
-                              <select class="cell-editor" data-r="${rIdx}" data-col="${col}" style="padding:4px 6px; font-size:0.84rem;">
-                                <option value="">-- 請選擇 --</option>
-                                ${!hasCurrentInOpts && String(val) !== '' ? `<option value="${escapeAttr(val)}" selected>${escapeAttr(val)}（不在選項內，請改選）</option>` : ''}
-                                ${opts.map((o) => `<option value="${escapeAttr(o)}" ${o === String(val) ? 'selected' : ''}>${escapeAttr(o)}</option>`).join('')}
-                              </select>
-                            </td>
-                          `;
-                        }
+                      if (hasDropdown(col)) {
+                        const opts = fieldMeta[col].options;
+                        const inOpts = opts.includes(val);
                         return `
-                          <td data-r="${rIdx}" data-c="${cIdx}" style="background:${bg}; border:${borderStyle}; padding:2px;">
-                            <input class="cell-editor" type="text" data-r="${rIdx}" data-col="${col}" value="${escapeAttr(val)}" style="padding:4px 6px; font-size:0.84rem;" />
+                          <td style="background:${bg}; border:${border}; padding:2px;">
+                            <select class="sheet-cell" data-r="${rIdx}" data-col="${col}" style="padding:4px 6px; font-size:0.83rem; min-width:110px;">
+                              <option value="">-- 請選擇 --</option>
+                              ${!inOpts && val !== '' ? `<option value="${esc(val)}" selected>${esc(val)}（不符選項）</option>` : ''}
+                              ${opts.map((o) => `<option value="${esc(o)}" ${o === val ? 'selected' : ''}>${esc(o)}</option>`).join('')}
+                            </select>
                           </td>
                         `;
                       }
 
-                      const tip = isInvalid
-                        ? '值不在下拉式選單選項內，請修改至符合選項'
-                        : (locked ? '此欄位已鎖定不可修改' : (isDD ? '雙擊以使用下拉式選單選擇' : '雙擊可直接編輯此格'));
-
                       return `
-                        <td
-                          data-r="${rIdx}"
-                          data-c="${cIdx}"
-                          title="${escapeAttr(tip)}"
-                          style="background:${bg}; border:${borderStyle}; cursor:${locked ? 'not-allowed' : 'cell'}; color:${locked ? 'var(--muted)' : 'var(--text)'};"
-                        >${val === '' ? '-' : escapeAttr(val)}</td>
+                        <td style="background:${bg}; border:${border}; padding:2px;">
+                          <input type="text" class="sheet-cell" data-r="${rIdx}" data-col="${col}" value="${esc(val)}" style="padding:4px 6px; font-size:0.83rem; min-width:110px;" />
+                        </td>
                       `;
                     }).join('')}
                     ${allowEdit ? `
                       <td style="display:flex; gap:6px;">
-                        <button type="button" class="btn btn-sm btn-secondary" data-action="reset-pwd" data-uid="${escapeAttr(row.user_id || '')}">重置密碼</button>
-                        ${row._isNew ? `<button type="button" class="btn btn-sm btn-danger" data-action="rm-new-row" data-r="${rIdx}">移除列</button>` : ''}
+                        <button type="button" class="btn btn-sm btn-secondary btn-reset-pwd" data-uid="${esc(row.user_id || '')}">重置密碼</button>
+                        ${row._isNew ? `<button type="button" class="btn btn-sm btn-danger btn-rm-row" data-r="${rIdx}">移除列</button>` : ''}
                       </td>
                     ` : ''}
                   </tr>
                 `;
-              }).join('') || `<tr><td colspan="${USER_COLUMNS.length + (allowEdit ? 1 : 0)}">無人員資料</td></tr>`}
+              }).join('') || `<tr><td colspan="${USER_COLUMNS.length + (allowEdit ? 2 : 0)}">無人員資料</td></tr>`}
             </tbody>
           </table>
         </div>
       </section>
     `;
 
-    if (editingCell) {
-      const ed = container.querySelector('.cell-editor');
-      ed?.focus();
-    }
-  }
+    if (!allowEdit) return;
 
-  // 事件委派：只綁定一次，不怕重繪
-  container.addEventListener('click', async (e) => {
-    const btn = e.target.closest('button[data-action]');
-    if (!btn) return;
-    const action = btn.dataset.action;
+    document.getElementById('btn-add-row')?.addEventListener('click', () => {
+      const nr = { _isNew: true, _deleted: false };
+      USER_COLUMNS.forEach((c) => { nr[c] = ''; });
+      rows.push(nr);
+      draw();
+    });
 
-    if (action === 'add-row') {
-      addNewRow();
-    } else if (action === 'batch-save') {
-      await saveAllBatch();
-    } else if (action === 'open-dropdown-modal') {
+    document.getElementById('btn-clear-selected')?.addEventListener('click', () => {
+      if (!selectedCells.size) return alert('請先點選或勾選要清除內容的儲存格');
+      selectedCells.forEach((k) => {
+        const [rStr, col] = k.split('::');
+        const rIdx = Number(rStr);
+        if (rows[rIdx] && !rows[rIdx]._deleted && !isLocked(rows[rIdx], col)) {
+          rows[rIdx][col] = '';
+          dirtyCells.add(k);
+          checkCellValid(rIdx, col, '');
+        }
+      });
+      draw();
+    });
+
+    document.getElementById('btn-save-batch')?.addEventListener('click', saveBatch);
+
+    document.getElementById('btn-open-dd-modal')?.addEventListener('click', () => {
       openDropdownConfigModal(fieldMeta, (nextMeta) => {
         fieldMeta = nextMeta;
         saveFieldMeta(fieldMeta);
-        revalidateAllDropdownCells();
-        statusNotice = invalidDropdownCells.size > 0
-          ? '警示：有欄位的值不在下拉式選單選項內（紅框標示），請修改至符合選項後再存檔'
-          : '';
         draw();
       });
-    } else if (action === 'reset-pwd') {
-      const uid = String(btn.dataset.uid || '').trim().toUpperCase();
-      if (!uid) return alert('請先填寫並存檔該員的 user_id');
-      if (!confirm(`確定將 ${uid} 的密碼重設為預設值（${uid}）嗎？`)) return;
-      const r = await apiFetch('/api/admin/users/reset-password', {
-        method: 'POST',
-        body: JSON.stringify({ user_id: uid })
+    });
+
+    container.querySelectorAll('.row-pick-all').forEach((chk) => {
+      chk.addEventListener('change', () => {
+        const rIdx = Number(chk.dataset.r);
+        USER_COLUMNS.forEach((col) => {
+          const k = cellKey(rIdx, col);
+          if (chk.checked) selectedCells.add(k);
+          else selectedCells.delete(k);
+        });
+        draw();
       });
-      alert(r.ok ? `已將 ${uid} 密碼重設為預設值` : (r.data?.error || '重設失敗'));
-    } else if (action === 'rm-new-row') {
-      removeNewRow(Number(btn.dataset.r));
-    }
-  });
+    });
 
-  container.addEventListener('mousedown', (e) => {
-    if (e.button !== 0) return;
-    if (e.target.closest('.cell-editor')) return;
-    const td = e.target.closest('tbody td[data-r][data-c]');
-    if (!td) return;
+    container.querySelectorAll('.sheet-cell').forEach((el) => {
+      const rIdx = Number(el.dataset.r);
+      const col = el.dataset.col;
+      const k = cellKey(rIdx, col);
 
-    const rIdx = Number(td.dataset.r);
-    const cIdx = Number(td.dataset.c);
-    const col = USER_COLUMNS[cIdx];
+      el.addEventListener('focus', () => {
+        selectedCells.add(k);
+      });
 
-    if (editingCell && (editingCell.rowIdx !== rIdx || editingCell.col !== col)) {
-      const activeEd = container.querySelector('.cell-editor');
-      if (activeEd) {
-        commitActiveEditor(activeEd, false);
-        return;
+      el.addEventListener('change', () => {
+        updateCellValue(rIdx, col, el.value);
+      });
+
+      if (el.tagName === 'INPUT') {
+        el.addEventListener('blur', () => {
+          updateCellValue(rIdx, col, el.value);
+        });
+        el.addEventListener('paste', (e) => {
+          const txt = e.clipboardData?.getData('text/plain');
+          if (txt && (txt.includes('\t') || txt.includes('\n'))) {
+            e.preventDefault();
+            selectedCells.clear();
+            selectedCells.add(k);
+            applyPasteMatrix(txt);
+          }
+        });
       }
-      editingCell = null;
-    }
+    });
 
-    isDragging = true;
-    if (e.shiftKey && anchorCell) {
-      selectRange(anchorCell.rowIdx, anchorCell.colIdx, rIdx, cIdx);
-    } else {
-      selectSingleCell(rIdx, cIdx);
-    }
-    draw();
-    container.querySelector('#excel-grid-wrap')?.focus();
-  });
+    container.querySelectorAll('.btn-reset-pwd').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const uid = String(btn.dataset.uid || '').trim().toUpperCase();
+        if (!uid) return alert('請先填寫並存檔該員的 user_id');
+        if (!confirm(`確定將 ${uid} 的密碼重設為預設值（${uid}）嗎？`)) return;
+        const r = await apiFetch('/api/admin/users/reset-password', {
+          method: 'POST',
+          body: JSON.stringify({ user_id: uid })
+        });
+        alert(r.ok ? `已將 ${uid} 密碼重設為預設值` : (r.data?.error || '重設失敗'));
+      });
+    });
 
-  container.addEventListener('mouseover', (e) => {
-    if (!isDragging || !anchorCell) return;
-    const td = e.target.closest('tbody td[data-r][data-c]');
-    if (!td) return;
-    selectRange(anchorCell.rowIdx, anchorCell.colIdx, Number(td.dataset.r), Number(td.dataset.c));
-    draw();
-  });
-
-  container.addEventListener('dblclick', (e) => {
-    const td = e.target.closest('tbody td[data-r][data-c]');
-    if (!td) return;
-    isDragging = false;
-    const rIdx = Number(td.dataset.r);
-    const cIdx = Number(td.dataset.c);
-    const col = USER_COLUMNS[cIdx];
-    if (isCellLocked(rows[rIdx], col)) return;
-    editingCell = { rowIdx: rIdx, col };
-    draw();
-  });
-
-  container.addEventListener('change', (e) => {
-    const ed = e.target.closest('select.cell-editor');
-    if (ed) {
-      commitActiveEditor(ed, true);
-    }
-  });
-
-  container.addEventListener('keydown', (e) => {
-    const ed = e.target.closest('.cell-editor');
-    if (ed) {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        commitActiveEditor(ed, true);
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        editingCell = null;
-        draw();
-        container.querySelector('#excel-grid-wrap')?.focus();
-      }
-      return;
-    }
-
-    if (editingCell) return;
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
-      e.preventDefault();
-      copySelectedCells();
-    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
-      e.preventDefault();
-      pasteToSelection();
-    } else if (e.key === 'Delete' || e.key === 'Backspace') {
-      e.preventDefault();
-      deleteSelectedCellsValue();
-    } else if (e.key === 'Enter' && selectedCells.size > 0) {
-      const first = parseCellKey([...selectedCells][0]);
-      if (!isCellLocked(rows[first.rowIdx], first.col)) {
-        e.preventDefault();
-        editingCell = { rowIdx: first.rowIdx, col: first.col };
-        draw();
-      }
-    }
-  });
-
-  container.addEventListener('paste', (e) => {
-    if (e.target.closest('.cell-editor') || editingCell) return;
-    const text = e.clipboardData?.getData('text/plain');
-    if (text) {
-      e.preventDefault();
-      pasteToSelection(text);
-    }
-  });
-
-  window.addEventListener('mouseup', () => {
-    isDragging = false;
-  });
+    container.querySelectorAll('.btn-rm-row').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const rIdx = Number(btn.dataset.r);
+        if (rows[rIdx]?._isNew) {
+          rows[rIdx]._deleted = true;
+          draw();
+        }
+      });
+    });
+  }
 
   draw();
 }
 
 function openDropdownConfigModal(initialMeta, onApplied) {
-  const existing = document.getElementById('dropdown-config-modal');
-  if (existing) existing.remove();
-
+  document.getElementById('dropdown-config-modal')?.remove();
   const meta = JSON.parse(JSON.stringify(initialMeta || defaultFieldMeta()));
   let currentCol = USER_COLUMNS.find((c) => !FORBIDDEN_DROPDOWN_FIELDS.has(c)) || 'department';
 
@@ -703,28 +494,24 @@ function openDropdownConfigModal(initialMeta, onApplied) {
   modal.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:1000; display:flex; align-items:center; justify-content:center; padding:14px;';
   document.body.appendChild(modal);
 
-  function closeModal() {
-    modal.remove();
-  }
-
   function syncDraft() {
-    const labelInput = modal.querySelector('#cfg-col-label');
-    const ddCheckbox = modal.querySelector('#cfg-use-dropdown');
-    const isForbidden = FORBIDDEN_DROPDOWN_FIELDS.has(currentCol);
+    const labelEl = modal.querySelector('#cfg-col-label');
+    const ddEl = modal.querySelector('#cfg-use-dropdown');
+    const forbidden = FORBIDDEN_DROPDOWN_FIELDS.has(currentCol);
     if (!meta[currentCol]) meta[currentCol] = { label: currentCol, useDropdown: false, options: [] };
-    meta[currentCol].label = String(labelInput?.value || currentCol).trim() || currentCol;
-    meta[currentCol].useDropdown = isForbidden ? false : Boolean(ddCheckbox?.checked);
+    meta[currentCol].label = String(labelEl?.value || currentCol).trim() || currentCol;
+    meta[currentCol].useDropdown = forbidden ? false : Boolean(ddEl?.checked);
   }
 
-  function drawModal() {
+  function renderModal() {
     const colMeta = meta[currentCol] || { label: currentCol, useDropdown: false, options: [] };
-    const isForbidden = FORBIDDEN_DROPDOWN_FIELDS.has(currentCol);
+    const forbidden = FORBIDDEN_DROPDOWN_FIELDS.has(currentCol);
 
     modal.innerHTML = `
       <div class="card" style="max-width:600px; width:100%; max-height:90vh; overflow-y:auto; margin:0;">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
           <h3 style="margin:0;">下拉式清單維護（員工清單）</h3>
-          <button type="button" data-dd-action="close" class="btn btn-sm btn-secondary">關閉</button>
+          <button type="button" id="dd-close-x" class="btn btn-sm btn-secondary">關閉</button>
         </div>
 
         <p style="color:var(--muted); font-size:0.82rem; margin-top:0;">
@@ -734,26 +521,26 @@ function openDropdownConfigModal(initialMeta, onApplied) {
         <div class="form-group">
           <label for="cfg-col-select">選擇欄位</label>
           <select id="cfg-col-select">
-            ${USER_COLUMNS.map((c) => `<option value="${c}" ${c === currentCol ? 'selected' : ''}>${c}（目前顯示：${escapeAttr(meta[c]?.label || c)}）</option>`).join('')}
+            ${USER_COLUMNS.map((c) => `<option value="${c}" ${c === currentCol ? 'selected' : ''}>${c}（顯示：${esc(meta[c]?.label || c)}）</option>`).join('')}
           </select>
         </div>
 
         <div class="form-group">
           <label for="cfg-col-label">欄位顯示名稱</label>
-          <input id="cfg-col-label" type="text" value="${escapeAttr(colMeta.label || currentCol)}" />
+          <input id="cfg-col-label" type="text" value="${esc(colMeta.label || currentCol)}" />
         </div>
 
         <div class="form-group">
           <label style="display:flex; align-items:center; gap:6px; margin:0;">
-            <input id="cfg-use-dropdown" type="checkbox" style="width:auto;" ${colMeta.useDropdown ? 'checked' : ''} ${isForbidden ? 'disabled' : ''} />
+            <input id="cfg-use-dropdown" type="checkbox" style="width:auto;" ${colMeta.useDropdown ? 'checked' : ''} ${forbidden ? 'disabled' : ''} />
             使用下拉式選單寫入（未勾選則以一般輸入值寫入）
           </label>
         </div>
 
-        <div id="cfg-options-box" class="${isForbidden || !colMeta.useDropdown ? 'hidden' : ''}">
+        <div id="cfg-opts-area" class="${forbidden || !colMeta.useDropdown ? 'hidden' : ''}">
           <div style="display:flex; gap:8px; margin-bottom:10px;">
             <input id="cfg-new-opt" type="text" placeholder="新增下拉選項" />
-            <button type="button" data-dd-action="add-opt" class="btn btn-sm">新增選項</button>
+            <button type="button" id="cfg-add-opt-btn" class="btn btn-sm">新增選項</button>
           </div>
           <div class="table-scroll">
             <table>
@@ -762,11 +549,11 @@ function openDropdownConfigModal(initialMeta, onApplied) {
                 ${(colMeta.options || []).map((opt, idx) => `
                   <tr>
                     <td>
-                      <button type="button" class="btn btn-sm btn-secondary" data-dd-action="move" data-dir="up" data-idx="${idx}" ${idx === 0 ? 'disabled' : ''}>↑</button>
-                      <button type="button" class="btn btn-sm btn-secondary" data-dd-action="move" data-dir="down" data-idx="${idx}" ${idx === (colMeta.options || []).length - 1 ? 'disabled' : ''}>↓</button>
+                      <button type="button" class="btn btn-sm btn-secondary opt-up" data-idx="${idx}" ${idx === 0 ? 'disabled' : ''}>↑</button>
+                      <button type="button" class="btn btn-sm btn-secondary opt-dn" data-idx="${idx}" ${idx === (colMeta.options || []).length - 1 ? 'disabled' : ''}>↓</button>
                     </td>
-                    <td>${escapeAttr(opt)}</td>
-                    <td><button type="button" class="btn btn-sm btn-danger" data-dd-action="rm-opt" data-idx="${idx}">移除</button></td>
+                    <td>${esc(opt)}</td>
+                    <td><button type="button" class="btn btn-sm btn-danger opt-rm" data-idx="${idx}">移除</button></td>
                   </tr>
                 `).join('') || '<tr><td colspan="3">尚無選項</td></tr>'}
               </tbody>
@@ -774,67 +561,78 @@ function openDropdownConfigModal(initialMeta, onApplied) {
           </div>
         </div>
 
-        <div style="margin-top:14px; display:flex; gap:8px; justify-content:flex-end; align-items:center;">
-          <button type="button" data-dd-action="close" class="btn btn-sm btn-secondary">取消</button>
-          <button type="button" data-dd-action="apply" class="btn btn-sm btn-success">套用設定</button>
+        <div style="margin-top:14px; display:flex; gap:8px; justify-content:flex-end;">
+          <button type="button" id="dd-cancel-btn" class="btn btn-sm btn-secondary">取消</button>
+          <button type="button" id="dd-apply-btn" class="btn btn-sm btn-success">套用設定</button>
         </div>
       </div>
     `;
-  }
 
-  modal.addEventListener('click', (e) => {
-    const btn = e.target.closest('button[data-dd-action]');
-    if (!btn) return;
-    const act = btn.dataset.ddAction;
+    const close = () => modal.remove();
+    modal.querySelector('#dd-close-x').addEventListener('click', close);
+    modal.querySelector('#dd-cancel-btn').addEventListener('click', close);
 
-    if (act === 'close') {
-      closeModal();
-    } else if (act === 'add-opt') {
-      syncDraft();
-      const input = modal.querySelector('#cfg-new-opt');
-      const val = (input?.value || '').trim();
-      if (!val) return;
-      if (!Array.isArray(meta[currentCol].options)) meta[currentCol].options = [];
-      if (!meta[currentCol].options.includes(val)) meta[currentCol].options.push(val);
-      drawModal();
-    } else if (act === 'move') {
-      syncDraft();
-      const idx = Number(btn.dataset.idx);
-      const step = btn.dataset.dir === 'up' ? -1 : 1;
-      const list = meta[currentCol].options || [];
-      const tmp = list[idx];
-      list[idx] = list[idx + step];
-      list[idx + step] = tmp;
-      drawModal();
-    } else if (act === 'rm-opt') {
-      syncDraft();
-      (meta[currentCol].options || []).splice(Number(btn.dataset.idx), 1);
-      drawModal();
-    } else if (act === 'apply') {
-      syncDraft();
-      if (typeof onApplied === 'function') onApplied(meta);
-      closeModal();
-    }
-  });
-
-  modal.addEventListener('change', (e) => {
-    if (e.target.id === 'cfg-col-select') {
+    modal.querySelector('#cfg-col-select').addEventListener('change', (e) => {
       syncDraft();
       currentCol = e.target.value;
-      drawModal();
-    } else if (e.target.id === 'cfg-use-dropdown') {
-      if (FORBIDDEN_DROPDOWN_FIELDS.has(currentCol)) return;
-      syncDraft();
-      modal.querySelector('#cfg-options-box')?.classList.toggle('hidden', !e.target.checked);
-    }
-  });
+      renderModal();
+    });
 
-  drawModal();
+    modal.querySelector('#cfg-use-dropdown').addEventListener('change', (e) => {
+      if (forbidden) return;
+      syncDraft();
+      modal.querySelector('#cfg-opts-area')?.classList.toggle('hidden', !e.target.checked);
+    });
+
+    modal.querySelector('#cfg-add-opt-btn')?.addEventListener('click', () => {
+      syncDraft();
+      const v = (modal.querySelector('#cfg-new-opt')?.value || '').trim();
+      if (!v) return;
+      if (!Array.isArray(meta[currentCol].options)) meta[currentCol].options = [];
+      if (!meta[currentCol].options.includes(v)) meta[currentCol].options.push(v);
+      renderModal();
+    });
+
+    modal.querySelectorAll('.opt-up').forEach((b) => {
+      b.addEventListener('click', () => {
+        syncDraft();
+        const i = Number(b.dataset.idx);
+        const list = meta[currentCol].options;
+        [list[i - 1], list[i]] = [list[i], list[i - 1]];
+        renderModal();
+      });
+    });
+
+    modal.querySelectorAll('.opt-dn').forEach((b) => {
+      b.addEventListener('click', () => {
+        syncDraft();
+        const i = Number(b.dataset.idx);
+        const list = meta[currentCol].options;
+        [list[i], list[i + 1]] = [list[i + 1], list[i]];
+        renderModal();
+      });
+    });
+
+    modal.querySelectorAll('.opt-rm').forEach((b) => {
+      b.addEventListener('click', () => {
+        syncDraft();
+        meta[currentCol].options.splice(Number(b.dataset.idx), 1);
+        renderModal();
+      });
+    });
+
+    modal.querySelector('#dd-apply-btn').addEventListener('click', () => {
+      syncDraft();
+      if (typeof onApplied === 'function') onApplied(meta);
+      close();
+    });
+  }
+
+  renderModal();
 }
 
 export async function renderSystemAdminPage(adminContainer, { payload, closeAdmin }) {
   const initialMeta = payload?.fieldMeta ? JSON.parse(JSON.stringify(payload.fieldMeta)) : loadFieldMeta();
-
   adminContainer.innerHTML = `
     <section class="card">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
@@ -842,25 +640,20 @@ export async function renderSystemAdminPage(adminContainer, { payload, closeAdmi
         <button type="button" id="adm-close-panel" class="btn btn-sm btn-secondary">關閉</button>
       </div>
       <p style="color:var(--muted); font-size:0.86rem; margin:0 0 12px;">
-        下拉式清單維護已改為彈窗操作，可設定欄位顯示名稱、是否使用下拉式選單寫入與選項排序。
+        可設定欄位顯示名稱、是否使用下拉式選單寫入與選項排序。
       </p>
       <button type="button" id="btn-reopen-dd-modal" class="btn btn-sm">開啟下拉式清單維護彈窗</button>
     </section>
   `;
 
-  const triggerModal = () => {
+  const openIt = () => {
     openDropdownConfigModal(initialMeta, (nextMeta) => {
       saveFieldMeta(nextMeta);
-      if (typeof payload?.onMetaUpdated === 'function') {
-        payload.onMetaUpdated(nextMeta);
-      }
+      if (typeof payload?.onMetaUpdated === 'function') payload.onMetaUpdated(nextMeta);
     });
   };
 
-  adminContainer.addEventListener('click', (e) => {
-    if (e.target.closest('#adm-close-panel') && typeof closeAdmin === 'function') closeAdmin();
-    if (e.target.closest('#btn-reopen-dd-modal')) triggerModal();
-  });
-
-  triggerModal();
+  adminContainer.querySelector('#adm-close-panel')?.addEventListener('click', () => closeAdmin?.());
+  adminContainer.querySelector('#btn-reopen-dd-modal')?.addEventListener('click', openIt);
+  openIt();
 }
