@@ -8,7 +8,9 @@
   --primary-dark: #0369a1;
   --success: #16a34a;
   --danger: #dc2626;
-  --sidebar-w: 230px;
+  --warn: #d97706;
+  --sidebar-w: 240px;
+  --sidebar-collapsed-w: 72px;
 }
 
 * {
@@ -22,6 +24,17 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", sans-serif;
 }
 
+.logo-square {
+  width: 40px;
+  height: 40px;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+  background: #fff;
+}
+
 .app-shell {
   display: flex;
   min-height: 100vh;
@@ -32,7 +45,7 @@ body {
   flex-shrink: 0;
   background: #ffffff;
   border-right: 1px solid var(--border);
-  padding: 18px 12px;
+  padding: 14px 10px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -40,17 +53,52 @@ body {
   top: 0;
   height: 100vh;
   overflow-y: auto;
+  transition: width 0.2s ease;
 }
 
-.app-brand {
-  font-weight: 800;
-  font-size: 1rem;
-  color: var(--primary-dark);
-  padding: 6px 10px 14px;
+.app-sidebar.collapsed {
+  width: var(--sidebar-collapsed-w);
+}
+
+.app-sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--border);
   margin-bottom: 10px;
-  display: block;
+}
+
+.app-brand-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   text-decoration: none;
+  color: var(--primary-dark);
+  min-width: 0;
+}
+
+.app-brand-title {
+  font-weight: 800;
+  font-size: 0.95rem;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.app-sidebar.collapsed .app-brand-title,
+.app-sidebar.collapsed .nav-label,
+.app-sidebar.collapsed .user-meta-text {
+  display: none;
+}
+
+.app-sidebar.collapsed .app-brand-group {
+  justify-content: center;
+  width: 100%;
+}
+
+.app-sidebar.collapsed .app-sidebar-header {
+  flex-direction: column;
 }
 
 .app-nav-links {
@@ -62,11 +110,19 @@ body {
 .app-nav-link {
   text-decoration: none;
   color: var(--text);
-  padding: 9px 12px;
+  padding: 9px 10px;
   border-radius: 8px;
   font-size: 0.92rem;
   font-weight: 600;
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+}
+
+.app-sidebar.collapsed .app-nav-link {
+  justify-content: center;
+  padding: 10px 6px;
 }
 
 .app-nav-link.active,
@@ -75,37 +131,86 @@ body {
   color: var(--primary-dark);
 }
 
+.nav-badge {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: var(--primary-dark);
+  font-size: 0.78rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
 .app-user-box {
   border-top: 1px solid var(--border);
-  padding-top: 12px;
+  padding-top: 10px;
   margin-top: 12px;
-  font-size: 0.85rem;
+  font-size: 0.84rem;
   color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .app-main {
   flex: 1;
   min-width: 0;
-  padding-top: 18px;
+  padding: 14px 16px 28px;
+}
+
+.impersonate-bar {
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  color: #78350f;
+  border-radius: 10px;
+  padding: 8px 14px;
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.workspace-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+/* 桌機具備維護權限時：左右並排（左顯示、右維護） */
+.workspace-grid.split-view {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.display-pane,
+.admin-pane {
+  min-width: 0;
 }
 
 .wrap {
-  max-width: 1240px;
+  max-width: 1200px;
   margin: 0 auto;
-  padding: 0 16px 28px;
 }
 
 .card {
   background: var(--card);
   border-radius: 12px;
-  padding: 18px;
+  padding: 16px 18px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 
 .grid-2 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 12px;
 }
 
@@ -201,9 +306,9 @@ table {
 th,
 td {
   border-bottom: 1px solid var(--border);
-  padding: 8px 10px;
+  padding: 7px 9px;
   text-align: left;
-  font-size: 0.86rem;
+  font-size: 0.84rem;
   white-space: nowrap;
 }
 
@@ -216,18 +321,35 @@ th {
   display: none !important;
 }
 
+@media (max-width: 960px) {
+  .desktop-only {
+    display: none !important;
+  }
+
+  .workspace-grid.split-view {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 768px) {
   .app-shell {
     flex-direction: column;
   }
 
-  .app-sidebar {
+  .app-sidebar,
+  .app-sidebar.collapsed {
     width: 100%;
     height: auto;
     position: static;
     border-right: none;
     border-bottom: 1px solid var(--border);
-    padding: 12px;
+    padding: 10px 12px;
+  }
+
+  .app-sidebar.collapsed .app-brand-title,
+  .app-sidebar.collapsed .nav-label,
+  .app-sidebar.collapsed .user-meta-text {
+    display: inline;
   }
 
   .app-nav-links {
@@ -236,18 +358,20 @@ th {
   }
 
   .app-main {
-    padding-top: 12px;
+    padding: 12px;
   }
 }
 
 @media print {
   .app-sidebar,
+  .admin-pane,
+  .impersonate-bar,
   .no-print {
     display: none !important;
   }
 
-  .app-main {
-    padding-top: 0;
+  .workspace-grid.split-view {
+    grid-template-columns: 1fr;
   }
 
   .card {
