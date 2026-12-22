@@ -38,8 +38,17 @@ export async function renderStatsPage(container, { user }) {
     const y = document.getElementById('st-year').value.trim() || '2026';
     const sm = document.getElementById('st-sm').value;
     const em = document.getElementById('st-em').value;
-    const res = await apiFetch(`/api/stats/me?user_id=${encodeURIComponent(user.user_id)}&year=${encodeURIComponent(y)}&start_month=${sm}&end_month=${em}`);
-    if (!res.ok) return;
+    document.getElementById('st-kpi').innerHTML = '<div style="color:var(--muted);">載入中...</div>';
+
+    const res = await apiFetch(
+      `/api/stats/me?user_id=${encodeURIComponent(user.user_id)}&year=${encodeURIComponent(y)}&start_month=${sm}&end_month=${em}`
+    );
+
+    if (!res.ok || !res.data?.stats?.summary) {
+      document.getElementById('st-kpi').innerHTML =
+        `<div class="msg err">${res.data?.error || '無法取得統計資料，請重新登入或檢查 API 連線'}</div>`;
+      return;
+    }
 
     const s = res.data.stats.summary;
     const credits = res.data.stats.credit_summary || [];
@@ -48,18 +57,18 @@ export async function renderStatsPage(container, { user }) {
     document.getElementById('st-kpi').innerHTML = `
       <div style="border:1px solid var(--border); border-radius:10px; padding:12px;">
         <div style="color:var(--muted); font-size:0.86rem;">完成課程數達成率</div>
-        <div style="font-size:1.5rem; font-weight:800; color:var(--primary-dark);">${s.course_achievement_pct}%</div>
-        <div style="font-size:0.85rem;">已上 ${s.attended_courses} / 共 ${s.total_annual_courses} 堂（待覆核 ${s.pending_courses}）</div>
+        <div style="font-size:1.5rem; font-weight:800; color:var(--primary-dark);">${s.course_achievement_pct ?? 0}%</div>
+        <div style="font-size:0.85rem;">已上 ${s.attended_courses ?? 0} / 共 ${s.total_annual_courses ?? 0} 堂（待覆核 ${s.pending_courses ?? 0}）</div>
       </div>
       <div style="border:1px solid var(--border); border-radius:10px; padding:12px;">
         <div style="color:var(--muted); font-size:0.86rem;">累計上課時數達成率</div>
-        <div style="font-size:1.5rem; font-weight:800; color:var(--primary-dark);">${s.hour_achievement_pct}%</div>
-        <div style="font-size:0.85rem;">已上 ${s.earned_hours} / 共 ${s.total_annual_hours} 小時</div>
+        <div style="font-size:1.5rem; font-weight:800; color:var(--primary-dark);">${s.hour_achievement_pct ?? 0}%</div>
+        <div style="font-size:0.85rem;">已上 ${s.earned_hours ?? 0} / 共 ${s.total_annual_hours ?? 0} 小時</div>
       </div>
       <div style="border:1px solid var(--border); border-radius:10px; padding:12px;">
         <div style="color:var(--muted); font-size:0.86rem;">追蹤課程達成率</div>
-        <div style="font-size:1.5rem; font-weight:800; color:var(--primary-dark);">${s.bookmark_achievement_pct}%</div>
-        <div style="font-size:0.85rem;">已完成 ${s.bookmarked_attended} / 追蹤 ${s.bookmarked_total} 堂</div>
+        <div style="font-size:1.5rem; font-weight:800; color:var(--primary-dark);">${s.bookmark_achievement_pct ?? 0}%</div>
+        <div style="font-size:0.85rem;">已完成 ${s.bookmarked_attended ?? 0} / 追蹤 ${s.bookmarked_total ?? 0} 堂</div>
       </div>
     `;
 
