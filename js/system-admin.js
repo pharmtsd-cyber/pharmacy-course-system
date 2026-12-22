@@ -34,6 +34,8 @@ const READONLY_SYSTEM_FIELDS = new Set(['last_seen_in_group', 'last_sync_at', 'u
 
 const STORAGE_KEY_FIELD_META = 'femh_user_sheet_field_meta_v1';
 
+let activeMouseUpHandler = null;
+
 function defaultFieldMeta() {
   const meta = {};
   for (const col of USER_COLUMNS) {
@@ -82,7 +84,6 @@ export async function renderUserListAdminPane(container, { canMaintain, openAdmi
   const res = await apiFetch('/api/admin/users');
   const rawUsers = res.ok ? (res.data?.users || []) : [];
 
-  // rows 存放目前表格資料；persistedIds 記錄原本就存在於 DB 的 user_id（新增成功後鎖定 user_id 與 email）
   let rows = rawUsers.map((u) => {
     const item = {};
     for (const col of USER_COLUMNS) {
@@ -93,19 +94,17 @@ export async function renderUserListAdminPane(container, { canMaintain, openAdmi
     return item;
   });
 
-  const persistedIds = new Set(rows.map((r) => String(r.user_id || '').trim().toUpperCase()).filter(Boolean));
+  const persistedIds = new Set(
+    rows.map((r) => String(r.user_id || '').trim().toUpperCase()).filter(Boolean)
+  );
   let fieldMeta = loadFieldMeta();
-  let dirtyCells = new Set(); // 格式: `${rowIdx}::${col}`
-  let selectedCells = new Set(); // 格式: `${rowIdx}::${col}`
-  let anchorCell = null; // { rowIdx, colIdx }
+  let dirtyCells = new Set();
+  let selectedCells = new Set();
+  let anchorCell = null;
   let isDragging = false;
-  let editingCell = null; // { rowIdx, col }
+  let editingCell = null;
 
   const allowEdit = Boolean(canMaintain);
-
-  function visibleRows() {
-    return rows.filter((r) => !r._deleted);
-  }
 
   function isCellLocked(row, col) {
     if (!allowEdit) return true;
@@ -119,12 +118,10 @@ export async function renderUserListAdminPane(container, { canMaintain, openAdmi
     return false;
   }
 
-  function markDirty(rowIdx, col) {
-    dirtyCells.add(cellKey(rowIdx, col));
-  }
-
-  function clearSelection() {
-    selectedCells.clear();
+  function markDirty(rowIdx, col, hasValue = true) {
+    const k = cellKey(rowIdx, col);
+    if (hasValue) dirtyCells.add(k);
+    else dirtyCells.delete(k);
   }
 
   function selectSingleCell(rowIdx, colIdx) {
@@ -158,10 +155,23 @@ export async function renderUserListAdminPane(container, { canMaintain, openAdmi
     newRow.department = '藥學部';
     rows.push(newRow);
     const newIdx = rows.length - 1;
-    for (const col of USER_COLUMNS) {
-      markDirty(newIdx, col);
-    }
+    markDirty(newIdx, 'status', true);
+    markDirty(newIdx, 'department', true);
     selectSingleCell(newIdx, 0);
+    render();
+  }
+
+  function removeNewRow(rowIdx) {
+    const target = rows[rowIdx];
+    if (!target || !target._isNew) return;
+    target._deleted = true;
+    [...dirtyCells].forEach((k) => {
+      if (parseCellKey(k).rowIdx === rowIdx) dirtyCells.delete(k);
+    });
+    [...selectedCells].forEach((k) => {
+      if (parseCellKey(k).rowIdx === rowIdx) selectedCells.delete(k);
+    });
+    if (editingCell && editingCell.rowIdx === rowIdx) editingCell = null;
     render();
   }
 
@@ -171,10 +181,10 @@ export async function renderUserListAdminPane(container, { canMaintain, openAdmi
     for (const k of selectedCells) {
       const { rowIdx, col } = parseCellKey(k);
       const row = rows[rowIdx];
-      if (!row || isCellLocked(row, col)) continue;
+      if (!row || row._deleted || isCellLocked(row, col)) continue;
       if (String(row[col] ?? '') !== '') {
         row[col] = '';
-        markDirty(rowIdx, col);
+        markDirty(rowIdx, col, !row._isNew);
         changed = true;
       }
     }
@@ -183,11 +193,14 @@ export async function renderUserListAdminPane(container, { canMaintain, openAdmi
 
   function copySelectedCells() {
     if (selectedCells.size === 0) return;
-    const coords = [...selectedCells].map((k) => {
-      const { rowIdx, col } = parseCellKey(k);
-      return { rowIdx, colIdx: USER_COLUMNS.indexOf(col), col };
-    }).filter((x) => x.colIdx >= 0);
+    const coords = [...selectedCells]
+      .map((k) => {
+        const { rowIdx, col } = parseCellKey(k);
+        return { rowIdx, colIdx: USER_COLUMNS.indexOf(col), col };
+      })
+      .filter((x) => x.colIdx >= 0 && rows[x.rowIdx] && !rows[x.rowIdx]._deleted);
 
+    if (!coords.length) return;
     const minR = Math.min(...coords.map((x) => x.rowIdx));
     const maxR = Math.max(...coords.map((x) => x.rowIdx));
     const minC = Math.min(...coords.map((x) => x.colIdx));
@@ -195,6 +208,7 @@ export async function renderUserListAdminPane(container, { canMaintain, openAdmi
 
     const lines = [];
     for (let r = minR; r <= maxR; r++) {
+      if (rows[r]?._deleted) continue;
       const vals = [];
       for (let c = minC; c <= maxC; c++) {
         const key = cellKey(r, USER_COLUMNS[c]);
@@ -226,24 +240,26 @@ export async function renderUserListAdminPane(container, { canMaintain, openAdmi
 
     if (!matrix.length) return;
 
-    const coords = [...selectedCells].map((k) => {
-      const { rowIdx, col } = parseCellKey(k);
-      return { rowIdx, colIdx: USER_COLUMNS.indexOf(col) };
-    }).filter((x) => x.colIdx >= 0);
+    const coords = [...selectedCells]
+      .map((k) => {
+        const { rowIdx, col } = parseCellKey(k);
+        return { rowIdx, colIdx: USER_COLUMNS.indexOf(col) };
+      })
+      .filter((x) => x.colIdx >= 0);
 
+    if (!coords.length) return;
     const startR = Math.min(...coords.map((x) => x.rowIdx));
     const startC = Math.min(...coords.map((x) => x.colIdx));
 
-    // 若複製的是單一值且選取多個儲存格，則填入所有已選儲存格；否則依左上角展開貼上
     const isSingleValue = matrix.length === 1 && matrix[0].length === 1;
     if (isSingleValue && selectedCells.size > 1) {
       const val = matrix[0][0];
       for (const k of selectedCells) {
         const { rowIdx, col } = parseCellKey(k);
         const row = rows[rowIdx];
-        if (!row || isCellLocked(row, col)) continue;
+        if (!row || row._deleted || isCellLocked(row, col)) continue;
         row[col] = val;
-        markDirty(rowIdx, col);
+        markDirty(rowIdx, col, true);
       }
     } else {
       for (let dr = 0; dr < matrix.length; dr++) {
@@ -259,7 +275,7 @@ export async function renderUserListAdminPane(container, { canMaintain, openAdmi
           const col = USER_COLUMNS[targetC];
           if (isCellLocked(rows[targetR], col)) continue;
           rows[targetR][col] = matrix[dr][dc];
-          markDirty(targetR, col);
+          markDirty(targetR, col, true);
         }
       }
     }
@@ -277,31 +293,41 @@ export async function renderUserListAdminPane(container, { canMaintain, openAdmi
     }
 
     const batchItems = [...dirtyRowIndices]
-      .map((idx) => rows[idx])
-      .filter((r) => r && !r._deleted && String(r.user_id || '').trim());
+      .map((idx) => ({ idx, row: rows[idx] }))
+      .filter(({ row }) => row && !row._deleted && String(row.user_id || '').trim());
 
     if (batchItems.length === 0) {
       alert('沒有需要存檔的修改資料（請確認已填寫 user_id）');
       return;
     }
 
-    for (const item of batchItems) {
-      const uid = String(item.user_id || '').trim().toUpperCase();
+    for (const { row } of batchItems) {
+      const uid = String(row.user_id || '').trim().toUpperCase();
+      const name = String(row.name || '').trim();
+      if (!name) {
+        alert(`員工編號 ${uid} 尚未填寫姓名（name），請補齊後再存檔`);
+        return;
+      }
+    }
+
+    let savedCount = 0;
+    for (const { row } of batchItems) {
+      const uid = String(row.user_id || '').trim().toUpperCase();
       const payload = {
-        is_new: Boolean(item._isNew && !persistedIds.has(uid)),
+        is_new: Boolean(row._isNew && !persistedIds.has(uid)),
         user_id: uid,
-        name: String(item.name || '').trim(),
-        email: String(item.email || '').trim(),
-        status: String(item.status || '').trim(),
-        department: String(item.department || '').trim(),
-        prof_level: String(item.prof_level || '').trim(),
-        info_level: String(item.info_level || '').trim(),
-        mgmt_role: String(item.mgmt_role || '').trim(),
-        student_role: String(item.student_role || '').trim(),
-        teacher_role: String(item.teacher_role || '').trim(),
-        is_admin: String(item.is_admin || '否').trim(),
-        join_date: String(item.join_date || '').trim(),
-        leave_date: String(item.leave_date || '').trim(),
+        name: String(row.name || '').trim(),
+        email: String(row.email || '').trim(),
+        status: String(row.status || '').trim(),
+        department: String(row.department || '').trim(),
+        prof_level: String(row.prof_level || '').trim(),
+        info_level: String(row.info_level || '').trim(),
+        mgmt_role: String(row.mgmt_role || '').trim(),
+        student_role: String(row.student_role || '').trim(),
+        teacher_role: String(row.teacher_role || '').trim(),
+        is_admin: String(row.is_admin || '否').trim(),
+        join_date: String(row.join_date || '').trim(),
+        leave_date: String(row.leave_date || '').trim(),
         password: uid
       };
 
@@ -310,15 +336,16 @@ export async function renderUserListAdminPane(container, { canMaintain, openAdmi
         body: JSON.stringify(payload)
       });
       if (!res.ok) {
-        alert(`儲存 ${uid} 失敗：${res.data?.error || '未知錯誤'}`);
+        alert(`儲存 ${uid} 失敗（已完成 ${savedCount} 筆）：${res.data?.error || '未知錯誤'}`);
         return;
       }
       persistedIds.add(uid);
-      item._isNew = false;
+      row._isNew = false;
+      savedCount += 1;
     }
 
     dirtyCells.clear();
-    alert(`批次存檔完成（共 ${batchItems.length} 筆）`);
+    alert(`批次存檔完成（共 ${savedCount} 筆）`);
     if (typeof refreshAll === 'function') await refreshAll();
   }
 
@@ -400,8 +427,9 @@ export async function renderUserListAdminPane(container, { canMaintain, openAdmi
                       `;
                     }).join('')}
                     ${allowEdit ? `
-                      <td class="desktop-only">
+                      <td class="desktop-only" style="display:flex; gap:6px;">
                         <button type="button" class="btn btn-sm btn-secondary" data-reset-pwd="${row.user_id || ''}">重置密碼</button>
+                        ${row._isNew ? `<button type="button" class="btn btn-sm btn-danger" data-rm-new-row="${rIdx}">移除列</button>` : ''}
                       </td>
                     ` : ''}
                   </tr>
@@ -442,6 +470,13 @@ export async function renderUserListAdminPane(container, { canMaintain, openAdmi
       });
     });
 
+    container.querySelectorAll('[data-rm-new-row]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        removeNewRow(Number(btn.dataset.rmNewRow));
+      });
+    });
+
     const tds = container.querySelectorAll('tbody td[data-r][data-c]');
     tds.forEach((td) => {
       const rIdx = Number(td.dataset.r);
@@ -475,19 +510,26 @@ export async function renderUserListAdminPane(container, { canMaintain, openAdmi
       });
     });
 
-    window.addEventListener('mouseup', () => {
+    if (activeMouseUpHandler) {
+      window.removeEventListener('mouseup', activeMouseUpHandler);
+    }
+    activeMouseUpHandler = () => {
       isDragging = false;
-    }, { once: true });
+    };
+    window.addEventListener('mouseup', activeMouseUpHandler);
 
     const editor = container.querySelector('.cell-editor');
     if (editor) {
+      let committed = false;
       const commitEditor = () => {
+        if (committed) return;
+        committed = true;
         const rIdx = Number(editor.dataset.r);
         const col = editor.dataset.col;
         const nextVal = editor.value;
         if (rows[rIdx] && String(rows[rIdx][col] ?? '') !== nextVal) {
           rows[rIdx][col] = nextVal;
-          markDirty(rIdx, col);
+          markDirty(rIdx, col, true);
         }
         editingCell = null;
         render();
@@ -500,6 +542,7 @@ export async function renderUserListAdminPane(container, { canMaintain, openAdmi
           e.preventDefault();
           commitEditor();
         } else if (e.key === 'Escape') {
+          committed = true;
           editingCell = null;
           render();
         }
@@ -542,7 +585,6 @@ export async function renderUserListAdminPane(container, { canMaintain, openAdmi
   render();
 }
 
-// 右側維護面板：下拉式清單維護 -> 員工清單欄位顯示名稱、輸入/下拉方式、選項與排序
 export async function renderSystemAdminPage(adminContainer, { payload, closeAdmin }) {
   let meta = payload?.fieldMeta ? JSON.parse(JSON.stringify(payload.fieldMeta)) : loadFieldMeta();
   let currentCol = USER_COLUMNS.find((c) => !FORBIDDEN_DROPDOWN_FIELDS.has(c)) || 'department';
@@ -614,8 +656,15 @@ export async function renderSystemAdminPage(adminContainer, { payload, closeAdmi
 
     document.getElementById('adm-close-panel').addEventListener('click', closeAdmin);
 
+    function syncCurrentDraftFromForm() {
+      const labelInput = document.getElementById('cfg-col-label');
+      const ddCheckbox = document.getElementById('cfg-use-dropdown');
+      if (!meta[currentCol]) meta[currentCol] = { label: currentCol, useDropdown: false, options: [] };
+      meta[currentCol].label = String(labelInput?.value || currentCol).trim() || currentCol;
+      meta[currentCol].useDropdown = isForbiddenDropdown ? false : Boolean(ddCheckbox?.checked);
+    }
+
     document.getElementById('cfg-col-select').addEventListener('change', (e) => {
-      // 切換欄位前先暫存目前欄位修改
       syncCurrentDraftFromForm();
       currentCol = e.target.value;
       renderPanel();
@@ -656,14 +705,6 @@ export async function renderSystemAdminPage(adminContainer, { payload, closeAdmi
         renderPanel();
       });
     });
-
-    function syncCurrentDraftFromForm() {
-      const labelInput = document.getElementById('cfg-col-label');
-      const ddCheckbox = document.getElementById('cfg-use-dropdown');
-      if (!meta[currentCol]) meta[currentCol] = { label: currentCol, useDropdown: false, options: [] };
-      meta[currentCol].label = String(labelInput?.value || currentCol).trim() || currentCol;
-      meta[currentCol].useDropdown = isForbiddenDropdown ? false : Boolean(ddCheckbox?.checked);
-    }
 
     document.getElementById('cfg-apply-btn').addEventListener('click', () => {
       syncCurrentDraftFromForm();
