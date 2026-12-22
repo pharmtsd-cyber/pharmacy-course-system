@@ -1,4 +1,5 @@
-export const API_BASE = 'https://pharmacy-course-system-api.femhpwise.com';
+// js/config.js
+export const API_BASE = 'https://pharmacy-course-system.pharm-tsd.workers.dev';
 
 export const STORAGE_KEYS = {
   token: 'femh_course_token',
