@@ -1,5 +1,6 @@
 import { apiFetch } from './api.js';
 import { API_BASE } from './config.js';
+import { renderAdminQrPage } from './admin-qr.js';
 
 function resolveFileUrl(key) {
   if (!key) return '';
@@ -7,18 +8,20 @@ function resolveFileUrl(key) {
   return `${API_BASE}/api/files/${encodeURIComponent(key)}`;
 }
 
-export async function renderCoursesPage(container, { navigate }) {
+export async function renderCoursesPage(container, { canMaintain, openAdmin, refreshDisplay, navigate }) {
   const now = new Date();
   let currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  let viewMode = 'calendar'; // 'calendar' | 'list'
+  let viewMode = 'calendar';
   let selectedDate = '';
   let allCourses = [];
+  const allowEdit = Boolean(canMaintain);
 
   container.innerHTML = `
     <section class="card">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
         <h2 style="margin:0;">課程行事曆與清單</h2>
-        <div style="display:flex; gap:6px;">
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          ${allowEdit ? `<button type="button" id="c-new-btn" class="btn btn-sm desktop-only">＋ 新增課程</button>` : ''}
           <button type="button" id="c-view-cal" class="btn btn-sm">月曆格子</button>
           <button type="button" id="c-view-list" class="btn btn-sm btn-secondary">課程列表</button>
         </div>
@@ -37,7 +40,6 @@ export async function renderCoursesPage(container, { navigate }) {
       <div id="c-main">載入中...</div>
     </section>
 
-    <!-- 課程詳情 Modal -->
     <div id="c-modal" class="hidden" style="position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:999; display:flex; align-items:center; justify-content:center; padding:14px;">
       <div class="card" style="max-width:560px; width:100%; max-height:88vh; overflow-y:auto; margin:0;">
         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
@@ -56,6 +58,16 @@ export async function renderCoursesPage(container, { navigate }) {
     if (e.target === modalEl) modalEl.classList.add('hidden');
   });
 
+  async function deleteCourse(courseId) {
+    if (!confirm('確定刪除此課程？（將同步刪除該課程相關簽到紀錄）')) return;
+    const res = await apiFetch(`/api/admin/courses/${encodeURIComponent(courseId)}`, { method: 'DELETE' });
+    if (!res.ok) {
+      alert(res.data?.error || '刪除失敗');
+      return;
+    }
+    if (typeof refreshDisplay === 'function') await refreshDisplay();
+  }
+
   function openCourseModal(c) {
     document.getElementById('cm-title').textContent = c.course_name || '課程詳情';
     const links = [];
@@ -71,7 +83,7 @@ export async function renderCoursesPage(container, { navigate }) {
       <div><strong>授課講師：</strong>${c.instructor || '未定'}</div>
       <div><strong>上課地點：</strong>${c.location_name || c.location_code || '未定'}</div>
       <div><strong>課程類別：</strong>${c.category_name || c.course_category || '未分類'}｜<strong>積點：</strong>${c.credit_name || c.credit_code || '無'}</div>
-      <div><strong>簽到方式：</strong>${c.allow_remote ? (c.remote_window_open ? '現場 ＋ 遠距開放中' : '現場 ＋ 遠距（非開放時段）') : '僅現場簽到'}${c.need_checkout ? '｜需簽退' : ''}</div>
+      <div><strong>簽到方式：</strong>${c.allow_remote ? (c.remote_window_open ? '定位打卡 ＋ 遠端打卡開放中' : '定位打卡 ＋ 遠端打卡') : '定位打卡'}${c.need_checkout ? '｜需簽退' : ''}</div>
       ${c.description ? `<div style="margin-top:10px; background:#f8fafc; padding:10px; border-radius:8px; white-space:pre-line;">${c.description}</div>` : ''}
       ${c.note ? `<div style="margin-top:8px; color:var(--muted); font-size:0.86rem;">備註：${c.note}</div>` : ''}
     `;
@@ -81,6 +93,8 @@ export async function renderCoursesPage(container, { navigate }) {
         ${c.is_bookmarked ? '★ 已追蹤' : '☆ 加入追蹤'}
       </button>
       <button type="button" id="cm-checkin-btn" class="btn btn-sm">前往簽到</button>
+      ${allowEdit ? `<button type="button" id="cm-edit-btn" class="btn btn-sm btn-secondary desktop-only">編輯課程</button>` : ''}
+      ${allowEdit ? `<button type="button" id="cm-del-btn" class="btn btn-sm btn-danger desktop-only">刪除課程</button>` : ''}
       ${links.join('')}
     `;
 
@@ -93,6 +107,16 @@ export async function renderCoursesPage(container, { navigate }) {
       modalEl.classList.add('hidden');
       location.hash = 'checkin';
       navigate('checkin');
+    });
+
+    document.getElementById('cm-edit-btn')?.addEventListener('click', () => {
+      modalEl.classList.add('hidden');
+      openAdmin(renderAdminQrPage, { mode: 'edit', course: c, refreshDisplay });
+    });
+
+    document.getElementById('cm-del-btn')?.addEventListener('click', async () => {
+      modalEl.classList.add('hidden');
+      await deleteCourse(c.course_id);
     });
 
     modalEl.classList.remove('hidden');
@@ -189,7 +213,7 @@ export async function renderCoursesPage(container, { navigate }) {
         <div>
           <div style="font-size:0.84rem; color:var(--muted);">
             ${c.course_date || ''} ${c.start_time || ''}-${c.end_time || ''}（${c.duration_minutes || 0} 分鐘）
-            ${c.remote_window_open ? '<span style="color:var(--success); font-weight:700; margin-left:6px;">● 遠距簽到開放中</span>' : ''}
+            ${c.remote_window_open ? '<span style="color:var(--success); font-weight:700; margin-left:6px;">● 遠端打卡開放中</span>' : ''}
           </div>
           <div style="font-weight:700; font-size:1.03rem; margin:2px 0;">${c.course_name}</div>
           <div style="font-size:0.86rem; color:var(--muted);">地點：${c.location_name || c.location_code || '未定'}｜講師：${c.instructor || '未定'}</div>
@@ -200,6 +224,8 @@ export async function renderCoursesPage(container, { navigate }) {
             ${c.is_bookmarked ? '★ 已追蹤' : '☆ 追蹤'}
           </button>
           <button type="button" class="btn btn-sm" data-go-checkin="1">前往簽到</button>
+          ${allowEdit ? `<button type="button" class="btn btn-sm btn-secondary desktop-only" data-edit-c="${c.course_id}">編輯</button>` : ''}
+          ${allowEdit ? `<button type="button" class="btn btn-sm btn-danger desktop-only" data-del-c="${c.course_id}">刪除</button>` : ''}
         </div>
       </div>
     `).join('');
@@ -239,6 +265,17 @@ export async function renderCoursesPage(container, { navigate }) {
         navigate('checkin');
       });
     });
+
+    mainEl.querySelectorAll('[data-edit-c]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const item = allCourses.find((x) => x.course_id === btn.dataset.editC);
+        if (item) openAdmin(renderAdminQrPage, { mode: 'edit', course: item, refreshDisplay });
+      });
+    });
+
+    mainEl.querySelectorAll('[data-del-c]').forEach((btn) => {
+      btn.addEventListener('click', () => deleteCourse(btn.dataset.delC));
+    });
   }
 
   async function load(month = '') {
@@ -254,6 +291,10 @@ export async function renderCoursesPage(container, { navigate }) {
     allCourses = res.data.courses || [];
     draw();
   }
+
+  document.getElementById('c-new-btn')?.addEventListener('click', () => {
+    openAdmin(renderAdminQrPage, { mode: 'new', course: null, refreshDisplay });
+  });
 
   document.getElementById('c-view-cal').addEventListener('click', () => {
     viewMode = 'calendar';
