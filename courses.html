@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>課程與行事曆｜亞東醫院藥學部</title>
+  <link rel="stylesheet" href="./css/app.css" />
+</head>
+<body>
+  <div class="wrap">
+    <div id="need-login" class="card hidden">
+      <h2 style="margin-top:0;">請先登入</h2>
+      <a href="index.html" class="btn">前往首頁登入</a>
+    </div>
+    <section id="courses-panel" class="card hidden">
+      <div style="display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; margin-bottom:14px;">
+        <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+          <input id="month-picker" type="month" style="width:auto;" />
+          <button type="button" id="btn-all-courses" class="btn btn-sm btn-secondary">全部月份</button>
+          <input id="keyword-input" type="text" placeholder="搜尋課名、講師、地點..." style="width:200px;" />
+          <label style="display:flex; align-items:center; gap:4px; margin:0; font-size:0.9rem;">
+            <input id="only-tracked" type="checkbox" style="width:auto;" /> 只看追蹤
+          </label>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button type="button" id="view-list-btn" class="btn btn-sm">清單模式</button>
+          <button type="button" id="view-cal-btn" class="btn btn-sm btn-secondary">行事曆模式</button>
+        </div>
+      </div>
+      <div id="course-list-view">載入中...</div>
+      <div id="course-cal-view" class="hidden"></div>
+    </section>
+  </div>
+  <script type="module" src="./js/courses.js"></script>
+</body>
+</html>
