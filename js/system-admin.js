@@ -1,6 +1,6 @@
 import { apiFetch } from './api.js';
 
-const ALL_NON_PASSWORD_USER_COLUMNS = [
+const USER_COLUMNS = [
   'user_id',
   'name',
   'email',
@@ -29,363 +29,653 @@ const FORBIDDEN_DROPDOWN_FIELDS = new Set([
   'updated_at'
 ]);
 
-const ELIGIBLE_DROPDOWN_FIELDS = ALL_NON_PASSWORD_USER_COLUMNS.filter((k) => !FORBIDDEN_DROPDOWN_FIELDS.has(k));
+const LOCKED_AFTER_CREATE_FIELDS = new Set(['user_id', 'email']);
+const READONLY_SYSTEM_FIELDS = new Set(['last_seen_in_group', 'last_sync_at', 'updated_at']);
 
-function getFieldDropdownConfigs() {
-  try {
-    return JSON.parse(localStorage.getItem('femh_user_field_dropdown_cfg') || '{}');
-  } catch {
-    return {};
+const STORAGE_KEY_FIELD_META = 'femh_user_sheet_field_meta_v1';
+
+function defaultFieldMeta() {
+  const meta = {};
+  for (const col of USER_COLUMNS) {
+    meta[col] = {
+      label: col,
+      useDropdown: false,
+      options: []
+    };
   }
+  return meta;
 }
 
-function saveFieldDropdownConfigs(cfg) {
-  localStorage.setItem('femh_user_field_dropdown_cfg', JSON.stringify(cfg || {}));
+function loadFieldMeta() {
+  const base = defaultFieldMeta();
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY_FIELD_META) || '{}');
+    for (const col of USER_COLUMNS) {
+      if (raw[col]) {
+        base[col] = {
+          label: String(raw[col].label || col).trim() || col,
+          useDropdown: FORBIDDEN_DROPDOWN_FIELDS.has(col) ? false : Boolean(raw[col].useDropdown),
+          options: FORBIDDEN_DROPDOWN_FIELDS.has(col)
+            ? []
+            : (Array.isArray(raw[col].options) ? raw[col].options.map(String) : [])
+        };
+      }
+    }
+  } catch {}
+  return base;
+}
+
+function saveFieldMeta(meta) {
+  localStorage.setItem(STORAGE_KEY_FIELD_META, JSON.stringify(meta));
+}
+
+function cellKey(rowIdx, col) {
+  return `${rowIdx}::${col}`;
+}
+
+function parseCellKey(key) {
+  const [r, col] = key.split('::');
+  return { rowIdx: Number(r), col };
 }
 
 export async function renderUserListAdminPane(container, { canMaintain, openAdmin, refreshAll }) {
   const res = await apiFetch('/api/admin/users');
-  const users = (res.ok ? (res.data?.users || []) : []).map((u) => {
-    const copy = { ...u };
-    delete copy.password;
-    return copy;
+  const rawUsers = res.ok ? (res.data?.users || []) : [];
+
+  // rows 存放目前表格資料；persistedIds 記錄原本就存在於 DB 的 user_id（新增成功後鎖定 user_id 與 email）
+  let rows = rawUsers.map((u) => {
+    const item = {};
+    for (const col of USER_COLUMNS) {
+      item[col] = u[col] ?? '';
+    }
+    item._isNew = false;
+    item._deleted = false;
+    return item;
   });
+
+  const persistedIds = new Set(rows.map((r) => String(r.user_id || '').trim().toUpperCase()).filter(Boolean));
+  let fieldMeta = loadFieldMeta();
+  let dirtyCells = new Set(); // 格式: `${rowIdx}::${col}`
+  let selectedCells = new Set(); // 格式: `${rowIdx}::${col}`
+  let anchorCell = null; // { rowIdx, colIdx }
+  let isDragging = false;
+  let editingCell = null; // { rowIdx, col }
+
   const allowEdit = Boolean(canMaintain);
 
-  container.innerHTML = `
-    <section class="card">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px; flex-wrap:wrap;">
-        <h2 style="margin:0;">員工清單</h2>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;" class="desktop-only">
-          ${allowEdit ? `<button type="button" id="btn-open-user-modal-new" class="btn btn-sm">＋ 新增人員</button>` : ''}
-          ${allowEdit ? `<button type="button" id="btn-open-dropdown-pane" class="btn btn-sm btn-secondary">下拉式清單維護</button>` : ''}
-        </div>
-      </div>
+  function visibleRows() {
+    return rows.filter((r) => !r._deleted);
+  }
 
-      <div class="table-scroll">
-        <table>
-          <thead>
-            <tr>
-              ${ALL_NON_PASSWORD_USER_COLUMNS.map((col) => `<th>${col}</th>`).join('')}
-              ${allowEdit ? '<th class="desktop-only">操作</th>' : ''}
-            </tr>
-          </thead>
-          <tbody>
-            ${users.map((u) => `
+  function isCellLocked(row, col) {
+    if (!allowEdit) return true;
+    if (READONLY_SYSTEM_FIELDS.has(col)) return true;
+    if (LOCKED_AFTER_CREATE_FIELDS.has(col)) {
+      const uid = String(row.user_id || '').trim().toUpperCase();
+      if (!row._isNew && uid && persistedIds.has(uid)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function markDirty(rowIdx, col) {
+    dirtyCells.add(cellKey(rowIdx, col));
+  }
+
+  function clearSelection() {
+    selectedCells.clear();
+  }
+
+  function selectSingleCell(rowIdx, colIdx) {
+    const col = USER_COLUMNS[colIdx];
+    if (!col) return;
+    selectedCells.clear();
+    selectedCells.add(cellKey(rowIdx, col));
+    anchorCell = { rowIdx, colIdx };
+  }
+
+  function selectRange(r1, c1, r2, c2) {
+    const minR = Math.max(0, Math.min(r1, r2));
+    const maxR = Math.min(rows.length - 1, Math.max(r1, r2));
+    const minC = Math.max(0, Math.min(c1, c2));
+    const maxC = Math.min(USER_COLUMNS.length - 1, Math.max(c1, c2));
+    selectedCells.clear();
+    for (let r = minR; r <= maxR; r++) {
+      for (let c = minC; c <= maxC; c++) {
+        selectedCells.add(cellKey(r, USER_COLUMNS[c]));
+      }
+    }
+  }
+
+  function addNewRow() {
+    if (!allowEdit) return;
+    const newRow = { _isNew: true, _deleted: false };
+    for (const col of USER_COLUMNS) {
+      newRow[col] = '';
+    }
+    newRow.status = '在職';
+    newRow.department = '藥學部';
+    rows.push(newRow);
+    const newIdx = rows.length - 1;
+    for (const col of USER_COLUMNS) {
+      markDirty(newIdx, col);
+    }
+    selectSingleCell(newIdx, 0);
+    render();
+  }
+
+  function deleteSelectedCellsValue() {
+    if (!allowEdit || selectedCells.size === 0) return;
+    let changed = false;
+    for (const k of selectedCells) {
+      const { rowIdx, col } = parseCellKey(k);
+      const row = rows[rowIdx];
+      if (!row || isCellLocked(row, col)) continue;
+      if (String(row[col] ?? '') !== '') {
+        row[col] = '';
+        markDirty(rowIdx, col);
+        changed = true;
+      }
+    }
+    if (changed) render();
+  }
+
+  function copySelectedCells() {
+    if (selectedCells.size === 0) return;
+    const coords = [...selectedCells].map((k) => {
+      const { rowIdx, col } = parseCellKey(k);
+      return { rowIdx, colIdx: USER_COLUMNS.indexOf(col), col };
+    }).filter((x) => x.colIdx >= 0);
+
+    const minR = Math.min(...coords.map((x) => x.rowIdx));
+    const maxR = Math.max(...coords.map((x) => x.rowIdx));
+    const minC = Math.min(...coords.map((x) => x.colIdx));
+    const maxC = Math.max(...coords.map((x) => x.colIdx));
+
+    const lines = [];
+    for (let r = minR; r <= maxR; r++) {
+      const vals = [];
+      for (let c = minC; c <= maxC; c++) {
+        const key = cellKey(r, USER_COLUMNS[c]);
+        vals.push(selectedCells.has(key) ? String(rows[r]?.[USER_COLUMNS[c]] ?? '') : '');
+      }
+      lines.push(vals.join('\t'));
+    }
+    navigator.clipboard?.writeText(lines.join('\n')).catch(() => {});
+  }
+
+  async function pasteToSelection(clipboardText) {
+    if (!allowEdit || selectedCells.size === 0) return;
+    let text = clipboardText;
+    if (typeof text !== 'string') {
+      try {
+        text = await navigator.clipboard.readText();
+      } catch {
+        return;
+      }
+    }
+    if (!text) return;
+
+    const matrix = text
+      .replace(/\r\n/g, '\n')
+      .replace(/\r/g, '\n')
+      .split('\n')
+      .filter((line, idx, arr) => !(idx === arr.length - 1 && line === ''))
+      .map((line) => line.split('\t'));
+
+    if (!matrix.length) return;
+
+    const coords = [...selectedCells].map((k) => {
+      const { rowIdx, col } = parseCellKey(k);
+      return { rowIdx, colIdx: USER_COLUMNS.indexOf(col) };
+    }).filter((x) => x.colIdx >= 0);
+
+    const startR = Math.min(...coords.map((x) => x.rowIdx));
+    const startC = Math.min(...coords.map((x) => x.colIdx));
+
+    // 若複製的是單一值且選取多個儲存格，則填入所有已選儲存格；否則依左上角展開貼上
+    const isSingleValue = matrix.length === 1 && matrix[0].length === 1;
+    if (isSingleValue && selectedCells.size > 1) {
+      const val = matrix[0][0];
+      for (const k of selectedCells) {
+        const { rowIdx, col } = parseCellKey(k);
+        const row = rows[rowIdx];
+        if (!row || isCellLocked(row, col)) continue;
+        row[col] = val;
+        markDirty(rowIdx, col);
+      }
+    } else {
+      for (let dr = 0; dr < matrix.length; dr++) {
+        const targetR = startR + dr;
+        if (!rows[targetR]) {
+          const rObj = { _isNew: true, _deleted: false };
+          for (const col of USER_COLUMNS) rObj[col] = '';
+          rows.push(rObj);
+        }
+        for (let dc = 0; dc < matrix[dr].length; dc++) {
+          const targetC = startC + dc;
+          if (targetC >= USER_COLUMNS.length) break;
+          const col = USER_COLUMNS[targetC];
+          if (isCellLocked(rows[targetR], col)) continue;
+          rows[targetR][col] = matrix[dr][dc];
+          markDirty(targetR, col);
+        }
+      }
+    }
+
+    editingCell = null;
+    render();
+  }
+
+  async function saveAllBatch() {
+    if (!allowEdit) return;
+    const dirtyRowIndices = new Set();
+    for (const k of dirtyCells) {
+      const { rowIdx } = parseCellKey(k);
+      dirtyRowIndices.add(rowIdx);
+    }
+
+    const batchItems = [...dirtyRowIndices]
+      .map((idx) => rows[idx])
+      .filter((r) => r && !r._deleted && String(r.user_id || '').trim());
+
+    if (batchItems.length === 0) {
+      alert('沒有需要存檔的修改資料（請確認已填寫 user_id）');
+      return;
+    }
+
+    for (const item of batchItems) {
+      const uid = String(item.user_id || '').trim().toUpperCase();
+      const payload = {
+        is_new: Boolean(item._isNew && !persistedIds.has(uid)),
+        user_id: uid,
+        name: String(item.name || '').trim(),
+        email: String(item.email || '').trim(),
+        status: String(item.status || '').trim(),
+        department: String(item.department || '').trim(),
+        prof_level: String(item.prof_level || '').trim(),
+        info_level: String(item.info_level || '').trim(),
+        mgmt_role: String(item.mgmt_role || '').trim(),
+        student_role: String(item.student_role || '').trim(),
+        teacher_role: String(item.teacher_role || '').trim(),
+        is_admin: String(item.is_admin || '否').trim(),
+        join_date: String(item.join_date || '').trim(),
+        leave_date: String(item.leave_date || '').trim(),
+        password: uid
+      };
+
+      const res = await apiFetch('/api/admin/users/save', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) {
+        alert(`儲存 ${uid} 失敗：${res.data?.error || '未知錯誤'}`);
+        return;
+      }
+      persistedIds.add(uid);
+      item._isNew = false;
+    }
+
+    dirtyCells.clear();
+    alert(`批次存檔完成（共 ${batchItems.length} 筆）`);
+    if (typeof refreshAll === 'function') await refreshAll();
+  }
+
+  function render() {
+    fieldMeta = loadFieldMeta();
+    container.innerHTML = `
+      <section class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px; flex-wrap:wrap;">
+          <div>
+            <h2 style="margin:0;">員工清單（Excel 儲存格維護）</h2>
+            <div style="font-size:0.8rem; color:var(--muted); margin-top:2px;">
+              點選儲存格可拖曳／多選、複製貼上、Delete 清除；黃底代表已修改；user_id 與 email 建立後不可再修改。
+            </div>
+          </div>
+          ${allowEdit ? `
+            <div style="display:flex; gap:8px; flex-wrap:wrap;" class="desktop-only">
+              <button type="button" id="btn-add-excel-row" class="btn btn-sm btn-secondary">＋ 新增列</button>
+              <button type="button" id="btn-batch-save" class="btn btn-sm btn-success">存檔（批次修改）</button>
+              <button type="button" id="btn-open-dropdown-cfg" class="btn btn-sm">下拉式清單維護</button>
+            </div>
+          ` : ''}
+        </div>
+
+        <div id="excel-grid-wrap" class="table-scroll" tabindex="0">
+          <table style="user-select:none;">
+            <thead>
               <tr>
-                ${ALL_NON_PASSWORD_USER_COLUMNS.map((col) => `<td>${u[col] ?? '-'}</td>`).join('')}
-                ${allowEdit ? `
-                  <td class="desktop-only">
-                    <button type="button" class="btn btn-sm btn-secondary" data-edit-user-modal="${u.user_id}">編輯</button>
-                  </td>
-                ` : ''}
+                ${USER_COLUMNS.map((col) => `<th>${fieldMeta[col]?.label || col}</th>`).join('')}
+                ${allowEdit ? '<th class="desktop-only">操作</th>' : ''}
               </tr>
-            `).join('') || `<tr><td colspan="${ALL_NON_PASSWORD_USER_COLUMNS.length + (allowEdit ? 1 : 0)}">無人員資料</td></tr>`}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  `;
+            </thead>
+            <tbody>
+              ${rows.map((row, rIdx) => {
+                if (row._deleted) return '';
+                return `
+                  <tr>
+                    ${USER_COLUMNS.map((col, cIdx) => {
+                      const k = cellKey(rIdx, col);
+                      const isDirty = dirtyCells.has(k);
+                      const isSelected = selectedCells.has(k);
+                      const locked = isCellLocked(row, col);
+                      const isEditing = editingCell && editingCell.rowIdx === rIdx && editingCell.col === col;
+                      const val = row[col] ?? '';
 
-  if (allowEdit) {
-    document.getElementById('btn-open-user-modal-new')?.addEventListener('click', () => {
-      openUserEditorModal(null, async () => {
-        if (typeof refreshAll === 'function') await refreshAll();
-      });
-    });
+                      const bg = isDirty
+                        ? '#fef08a'
+                        : (isSelected ? '#dbeafe' : (locked ? '#f8fafc' : '#ffffff'));
+                      const outline = isSelected ? '2px solid #0284c7' : 'none';
 
-    container.querySelectorAll('[data-edit-user-modal]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const picked = users.find((x) => x.user_id === btn.dataset.editUserModal) || null;
-        openUserEditorModal(picked, async () => {
-          if (typeof refreshAll === 'function') await refreshAll();
-        });
-      });
-    });
+                      if (isEditing && !locked) {
+                        const cfg = fieldMeta[col];
+                        if (cfg?.useDropdown && Array.isArray(cfg.options) && cfg.options.length > 0) {
+                          const opts = !val || cfg.options.includes(String(val))
+                            ? cfg.options
+                            : [String(val), ...cfg.options];
+                          return `
+                            <td data-r="${rIdx}" data-c="${cIdx}" style="background:${bg}; padding:2px;">
+                              <select class="cell-editor" data-r="${rIdx}" data-col="${col}" style="padding:4px 6px; font-size:0.84rem;">
+                                <option value="">-- 請選擇 --</option>
+                                ${opts.map((o) => `<option value="${o}" ${o === String(val) ? 'selected' : ''}>${o}</option>`).join('')}
+                              </select>
+                            </td>
+                          `;
+                        }
+                        return `
+                          <td data-r="${rIdx}" data-c="${cIdx}" style="background:${bg}; padding:2px;">
+                            <input class="cell-editor" type="text" data-r="${rIdx}" data-col="${col}" value="${String(val).replace(/"/g, '&quot;')}" style="padding:4px 6px; font-size:0.84rem;" />
+                          </td>
+                        `;
+                      }
 
-    document.getElementById('btn-open-dropdown-pane')?.addEventListener('click', () => {
-      openAdmin(renderSystemAdminPage, { refreshAll });
-    });
-  }
-}
-
-function openUserEditorModal(userRecord, onSaved) {
-  const existing = document.getElementById('user-editor-modal');
-  if (existing) existing.remove();
-
-  const isNew = !userRecord;
-  const ddCfg = getFieldDropdownConfigs();
-
-  const renderInputOrSelect = (fieldKey, value) => {
-    const cfg = ddCfg[fieldKey];
-    const valStr = String(value ?? '');
-    if (cfg && cfg.enabled && Array.isArray(cfg.options) && cfg.options.length > 0) {
-      const opts = !valStr || cfg.options.includes(valStr) ? cfg.options : [valStr, ...cfg.options];
-      return `<select id="mf-${fieldKey}">${opts.map((o) => `<option value="${o}" ${o === valStr ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
-    }
-    return `<input id="mf-${fieldKey}" type="text" value="${valStr.replace(/"/g, '&quot;')}" />`;
-  };
-
-  const modal = document.createElement('div');
-  modal.id = 'user-editor-modal';
-  modal.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:1000; display:flex; align-items:center; justify-content:center; padding:14px;';
-  modal.innerHTML = `
-    <div class="card" style="max-width:760px; width:100%; max-height:90vh; overflow-y:auto; margin:0;">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
-        <h3 style="margin:0;">${isNew ? '新增人員' : `編輯人員（${userRecord.user_id}）`}</h3>
-        <button type="button" id="um-close" class="btn btn-sm btn-secondary">關閉</button>
-      </div>
-
-      <form id="um-form" class="grid-2">
-        <div class="form-group">
-          <label>user_id *</label>
-          <input id="mf-user_id" type="text" required ${!isNew ? 'readonly' : ''} value="${userRecord?.user_id || ''}" />
+                      return `
+                        <td
+                          data-r="${rIdx}"
+                          data-c="${cIdx}"
+                          title="${locked ? '此欄位已鎖定不可修改' : '點擊選取，雙擊或按 Enter 編輯'}"
+                          style="background:${bg}; outline:${outline}; cursor:${locked ? 'not-allowed' : 'cell'}; color:${locked ? 'var(--muted)' : 'var(--text)'};"
+                        >${val === '' ? '-' : val}</td>
+                      `;
+                    }).join('')}
+                    ${allowEdit ? `
+                      <td class="desktop-only">
+                        <button type="button" class="btn btn-sm btn-secondary" data-reset-pwd="${row.user_id || ''}">重置密碼</button>
+                      </td>
+                    ` : ''}
+                  </tr>
+                `;
+              }).join('') || `<tr><td colspan="${USER_COLUMNS.length + (allowEdit ? 1 : 0)}">無人員資料</td></tr>`}
+            </tbody>
+          </table>
         </div>
-        <div class="form-group">
-          <label>name *</label>
-          <input id="mf-name" type="text" required value="${(userRecord?.name || '').replace(/"/g, '&quot;')}" />
-        </div>
-        <div class="form-group">
-          <label>email</label>
-          <input id="mf-email" type="text" value="${(userRecord?.email || '').replace(/"/g, '&quot;')}" />
-        </div>
-        <div class="form-group">
-          <label>status</label>
-          ${renderInputOrSelect('status', userRecord?.status ?? '在職')}
-        </div>
-        <div class="form-group">
-          <label>department</label>
-          ${renderInputOrSelect('department', userRecord?.department ?? '藥學部')}
-        </div>
-        <div class="form-group">
-          <label>prof_level</label>
-          ${renderInputOrSelect('prof_level', userRecord?.prof_level ?? 'P0')}
-        </div>
-        <div class="form-group">
-          <label>info_level</label>
-          ${renderInputOrSelect('info_level', userRecord?.info_level ?? 'C')}
-        </div>
-        <div class="form-group">
-          <label>mgmt_role</label>
-          ${renderInputOrSelect('mgmt_role', userRecord?.mgmt_role ?? '')}
-        </div>
-        <div class="form-group">
-          <label>student_role</label>
-          ${renderInputOrSelect('student_role', userRecord?.student_role ?? '不適用')}
-        </div>
-        <div class="form-group">
-          <label>teacher_role</label>
-          ${renderInputOrSelect('teacher_role', userRecord?.teacher_role ?? '')}
-        </div>
-        <div class="form-group">
-          <label>is_admin</label>
-          <select id="mf-is_admin">
-            <option value="否" ${userRecord?.is_admin === '是' ? '' : 'selected'}>否</option>
-            <option value="是" ${userRecord?.is_admin === '是' ? 'selected' : ''}>是</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label>join_date</label>
-          <input id="mf-join_date" type="text" value="${userRecord?.join_date || ''}" />
-        </div>
-        <div class="form-group">
-          <label>leave_date</label>
-          <input id="mf-leave_date" type="text" value="${userRecord?.leave_date || ''}" />
-        </div>
-        <div class="form-group">
-          <label>預設密碼（留空預設同 user_id；不顯示密碼）</label>
-          <input id="mf-init-password" type="password" placeholder="留空預設同 user_id" />
-        </div>
-        <div class="form-group">
-          <label>last_seen_in_group（系統欄位）</label>
-          <input type="text" readonly value="${userRecord?.last_seen_in_group || '-'}" />
-        </div>
-        <div class="form-group">
-          <label>last_sync_at（系統欄位）</label>
-          <input type="text" readonly value="${userRecord?.last_sync_at || '-'}" />
-        </div>
-        <div class="form-group">
-          <label>updated_at（系統欄位）</label>
-          <input type="text" readonly value="${userRecord?.updated_at || '-'}" />
-        </div>
-
-        <div class="form-group" style="grid-column:1 / -1; display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-          <button type="submit" class="btn btn-sm btn-success">儲存</button>
-          ${!isNew ? `<button type="button" id="um-reset-pwd" class="btn btn-sm btn-secondary">重設密碼為預設值</button>` : ''}
-          <button type="button" id="um-cancel" class="btn btn-sm btn-secondary">取消</button>
-          <span id="um-msg" class="msg" style="margin:0;"></span>
-        </div>
-      </form>
-    </div>
-  `;
-
-  document.body.appendChild(modal);
-  const close = () => modal.remove();
-  document.getElementById('um-close').addEventListener('click', close);
-  document.getElementById('um-cancel').addEventListener('click', close);
-
-  document.getElementById('um-reset-pwd')?.addEventListener('click', async () => {
-    const uid = userRecord.user_id;
-    if (!confirm(`確定將 ${uid} 的密碼重設為預設值（${uid}）嗎？`)) return;
-    const r = await apiFetch('/api/admin/users/reset-password', {
-      method: 'POST',
-      body: JSON.stringify({ user_id: uid })
-    });
-    alert(r.ok ? `已將 ${uid} 密碼重設為預設值` : (r.data?.error || '重設失敗'));
-  });
-
-  document.getElementById('um-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const uid = document.getElementById('mf-user_id').value.trim().toUpperCase();
-    const initPwd = document.getElementById('mf-init-password').value;
-
-    const payloadBody = {
-      is_new: isNew,
-      user_id: uid,
-      name: document.getElementById('mf-name').value.trim(),
-      email: document.getElementById('mf-email').value.trim(),
-      status: document.getElementById('mf-status').value.trim(),
-      department: document.getElementById('mf-department').value.trim(),
-      prof_level: document.getElementById('mf-prof_level').value.trim(),
-      info_level: document.getElementById('mf-info_level').value.trim(),
-      mgmt_role: document.getElementById('mf-mgmt_role').value.trim(),
-      student_role: document.getElementById('mf-student_role').value.trim(),
-      teacher_role: document.getElementById('mf-teacher_role').value.trim(),
-      is_admin: document.getElementById('mf-is_admin').value,
-      join_date: document.getElementById('mf-join_date').value.trim(),
-      leave_date: document.getElementById('mf-leave_date').value.trim(),
-      password: initPwd ? initPwd : uid
-    };
-
-    const res = await apiFetch('/api/admin/users/save', {
-      method: 'POST',
-      body: JSON.stringify(payloadBody)
-    });
-
-    const msg = document.getElementById('um-msg');
-    msg.className = res.ok ? 'msg ok' : 'msg err';
-    msg.textContent = res.ok ? '已儲存人員資料' : (res.data?.error || '儲存失敗');
-    if (res.ok) {
-      if (typeof onSaved === 'function') await onSaved();
-      setTimeout(close, 500);
-    }
-  });
-}
-
-// 右側面板：下拉式清單維護 -> 員工清單分類
-export async function renderSystemAdminPage(adminContainer, { closeAdmin }) {
-  let ddCfg = getFieldDropdownConfigs();
-  let selectedField = ELIGIBLE_DROPDOWN_FIELDS[0];
-  let draftOptions = [];
-
-  adminContainer.innerHTML = `
-    <section class="card">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
-        <h3 style="margin:0;">維護面板：下拉式清單（員工清單）</h3>
-        <button type="button" id="adm-close-panel" class="btn btn-sm btn-secondary">關閉</button>
-      </div>
-
-      <p style="color:var(--muted); font-size:0.84rem; margin-top:0;">
-        已限制 <code>user_id</code>、<code>password</code>、<code>is_admin</code>、<code>email</code>、<code>last_seen_in_group</code>、<code>last_sync_at</code>、<code>updated_at</code> 不可設為下拉選單。
-      </p>
-
-      <div class="form-group">
-        <label for="dd-field">選擇欄位</label>
-        <select id="dd-field">
-          ${ELIGIBLE_DROPDOWN_FIELDS.map((f) => `<option value="${f}">${f}</option>`).join('')}
-        </select>
-      </div>
-
-      <div class="form-group">
-        <label style="display:flex; align-items:center; gap:6px; margin:0;">
-          <input id="dd-enabled" type="checkbox" style="width:auto;" />
-          啟用此欄位成為前端下拉式選單
-        </label>
-      </div>
-
-      <div style="display:flex; gap:8px; margin-bottom:10px;">
-        <input id="dd-new-val" type="text" placeholder="新增選項" />
-        <button type="button" id="dd-add-btn" class="btn btn-sm">新增</button>
-      </div>
-
-      <div id="dd-opts-table" class="table-scroll"></div>
-      <div style="margin-top:12px; display:flex; gap:10px; align-items:center;">
-        <button type="button" id="dd-save-btn" class="btn btn-sm btn-success">儲存設定</button>
-        <span id="dd-msg" class="msg" style="margin:0;"></span>
-      </div>
-    </section>
-  `;
-
-  document.getElementById('adm-close-panel').addEventListener('click', closeAdmin);
-
-  function loadField(fieldKey) {
-    if (FORBIDDEN_DROPDOWN_FIELDS.has(fieldKey)) return;
-    selectedField = fieldKey;
-    const item = ddCfg[fieldKey] || { enabled: false, options: [] };
-    document.getElementById('dd-enabled').checked = Boolean(item.enabled);
-    draftOptions = Array.isArray(item.options) ? [...item.options] : [];
-    drawOptions();
-  }
-
-  function drawOptions() {
-    const wrap = document.getElementById('dd-opts-table');
-    wrap.innerHTML = `
-      <table>
-        <thead><tr><th>排序</th><th>選項</th><th>移除</th></tr></thead>
-        <tbody>
-          ${draftOptions.map((opt, i) => `
-            <tr>
-              <td>
-                <button type="button" class="btn btn-sm btn-secondary" data-move="up" data-i="${i}" ${i === 0 ? 'disabled' : ''}>↑</button>
-                <button type="button" class="btn btn-sm btn-secondary" data-move="down" data-i="${i}" ${i === draftOptions.length - 1 ? 'disabled' : ''}>↓</button>
-              </td>
-              <td>${opt}</td>
-              <td><button type="button" class="btn btn-sm btn-danger" data-rm="${i}">移除</button></td>
-            </tr>
-          `).join('') || '<tr><td colspan="3">尚無選項</td></tr>'}
-        </tbody>
-      </table>
+      </section>
     `;
 
-    wrap.querySelectorAll('[data-move]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const i = Number(b.dataset.i);
-        const step = b.dataset.move === 'up' ? -1 : 1;
-        const tmp = draftOptions[i];
-        draftOptions[i] = draftOptions[i + step];
-        draftOptions[i + step] = tmp;
-        drawOptions();
+    if (!allowEdit) return;
+
+    document.getElementById('btn-add-excel-row')?.addEventListener('click', addNewRow);
+    document.getElementById('btn-batch-save')?.addEventListener('click', saveAllBatch);
+    document.getElementById('btn-open-dropdown-cfg')?.addEventListener('click', () => {
+      openAdmin(renderSystemAdminPage, {
+        fieldMeta,
+        onMetaUpdated: (nextMeta) => {
+          fieldMeta = nextMeta;
+          saveFieldMeta(fieldMeta);
+          render();
+        }
       });
     });
 
-    wrap.querySelectorAll('[data-rm]').forEach((b) => {
-      b.addEventListener('click', () => {
-        draftOptions.splice(Number(b.dataset.rm), 1);
-        drawOptions();
+    container.querySelectorAll('[data-reset-pwd]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const uid = String(btn.dataset.resetPwd || '').trim().toUpperCase();
+        if (!uid) return alert('請先填寫並存檔該員的 user_id');
+        if (!confirm(`確定將 ${uid} 的密碼重設為預設值（${uid}）嗎？`)) return;
+        const r = await apiFetch('/api/admin/users/reset-password', {
+          method: 'POST',
+          body: JSON.stringify({ user_id: uid })
+        });
+        alert(r.ok ? `已將 ${uid} 密碼重設為預設值` : (r.data?.error || '重設失敗'));
       });
+    });
+
+    const tds = container.querySelectorAll('tbody td[data-r][data-c]');
+    tds.forEach((td) => {
+      const rIdx = Number(td.dataset.r);
+      const cIdx = Number(td.dataset.c);
+      const col = USER_COLUMNS[cIdx];
+
+      td.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        isDragging = true;
+        if (e.shiftKey && anchorCell) {
+          selectRange(anchorCell.rowIdx, anchorCell.colIdx, rIdx, cIdx);
+        } else {
+          selectSingleCell(rIdx, cIdx);
+        }
+        render();
+        document.getElementById('excel-grid-wrap')?.focus();
+      });
+
+      td.addEventListener('mouseenter', () => {
+        if (!isDragging || !anchorCell) return;
+        selectRange(anchorCell.rowIdx, anchorCell.colIdx, rIdx, cIdx);
+        render();
+      });
+
+      td.addEventListener('dblclick', () => {
+        if (isCellLocked(rows[rIdx], col)) return;
+        editingCell = { rowIdx: rIdx, col };
+        render();
+        const editor = container.querySelector('.cell-editor');
+        editor?.focus();
+      });
+    });
+
+    window.addEventListener('mouseup', () => {
+      isDragging = false;
+    }, { once: true });
+
+    const editor = container.querySelector('.cell-editor');
+    if (editor) {
+      const commitEditor = () => {
+        const rIdx = Number(editor.dataset.r);
+        const col = editor.dataset.col;
+        const nextVal = editor.value;
+        if (rows[rIdx] && String(rows[rIdx][col] ?? '') !== nextVal) {
+          rows[rIdx][col] = nextVal;
+          markDirty(rIdx, col);
+        }
+        editingCell = null;
+        render();
+      };
+
+      editor.addEventListener('change', commitEditor);
+      editor.addEventListener('blur', commitEditor);
+      editor.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commitEditor();
+        } else if (e.key === 'Escape') {
+          editingCell = null;
+          render();
+        }
+      });
+    }
+
+    const wrapEl = document.getElementById('excel-grid-wrap');
+    wrapEl?.addEventListener('keydown', (e) => {
+      if (editingCell) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
+        e.preventDefault();
+        copySelectedCells();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
+        e.preventDefault();
+        pasteToSelection();
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        deleteSelectedCellsValue();
+      } else if (e.key === 'Enter' && selectedCells.size > 0) {
+        const first = parseCellKey([...selectedCells][0]);
+        if (!isCellLocked(rows[first.rowIdx], first.col)) {
+          e.preventDefault();
+          editingCell = { rowIdx: first.rowIdx, col: first.col };
+          render();
+          container.querySelector('.cell-editor')?.focus();
+        }
+      }
+    });
+
+    wrapEl?.addEventListener('paste', (e) => {
+      if (editingCell) return;
+      const text = e.clipboardData?.getData('text/plain');
+      if (text) {
+        e.preventDefault();
+        pasteToSelection(text);
+      }
     });
   }
 
-  document.getElementById('dd-field').addEventListener('change', (e) => loadField(e.target.value));
-  document.getElementById('dd-add-btn').addEventListener('click', () => {
-    const v = document.getElementById('dd-new-val').value.trim();
-    if (!v || draftOptions.includes(v)) return;
-    draftOptions.push(v);
-    document.getElementById('dd-new-val').value = '';
-    drawOptions();
-  });
+  render();
+}
 
-  document.getElementById('dd-save-btn').addEventListener('click', () => {
-    if (FORBIDDEN_DROPDOWN_FIELDS.has(selectedField)) return;
-    ddCfg[selectedField] = {
-      enabled: document.getElementById('dd-enabled').checked,
-      options: [...draftOptions]
-    };
-    saveFieldDropdownConfigs(ddCfg);
-    const msg = document.getElementById('dd-msg');
-    msg.className = 'msg ok';
-    msg.textContent = '已儲存設定';
-  });
+// 右側維護面板：下拉式清單維護 -> 員工清單欄位顯示名稱、輸入/下拉方式、選項與排序
+export async function renderSystemAdminPage(adminContainer, { payload, closeAdmin }) {
+  let meta = payload?.fieldMeta ? JSON.parse(JSON.stringify(payload.fieldMeta)) : loadFieldMeta();
+  let currentCol = USER_COLUMNS.find((c) => !FORBIDDEN_DROPDOWN_FIELDS.has(c)) || 'department';
 
-  loadField(selectedField);
+  function renderPanel() {
+    const colMeta = meta[currentCol] || { label: currentCol, useDropdown: false, options: [] };
+    const isForbiddenDropdown = FORBIDDEN_DROPDOWN_FIELDS.has(currentCol);
+
+    adminContainer.innerHTML = `
+      <section class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
+          <h3 style="margin:0;">維護面板：員工清單欄位與下拉設定</h3>
+          <button type="button" id="adm-close-panel" class="btn btn-sm btn-secondary">關閉</button>
+        </div>
+
+        <p style="color:var(--muted); font-size:0.82rem; margin-top:0;">
+          限制 <code>user_id</code>、<code>password</code>、<code>is_admin</code>、<code>email</code>、<code>last_seen_in_group</code>、<code>last_sync_at</code>、<code>updated_at</code> 不可設為下拉式選單。
+        </p>
+
+        <div class="form-group">
+          <label for="cfg-col-select">選擇欄位</label>
+          <select id="cfg-col-select">
+            ${USER_COLUMNS.map((c) => `<option value="${c}" ${c === currentCol ? 'selected' : ''}>${c}（目前顯示：${meta[c]?.label || c}）</option>`).join('')}
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="cfg-col-label">欄位顯示名稱</label>
+          <input id="cfg-col-label" type="text" value="${String(colMeta.label || currentCol).replace(/"/g, '&quot;')}" />
+        </div>
+
+        <div class="form-group">
+          <label style="display:flex; align-items:center; gap:6px; margin:0;">
+            <input id="cfg-use-dropdown" type="checkbox" style="width:auto;" ${colMeta.useDropdown ? 'checked' : ''} ${isForbiddenDropdown ? 'disabled' : ''} />
+            使用下拉式選單寫入（未勾選則以一般輸入值寫入）
+          </label>
+        </div>
+
+        <div id="cfg-options-box" class="${isForbiddenDropdown || !colMeta.useDropdown ? 'hidden' : ''}">
+          <div style="display:flex; gap:8px; margin-bottom:10px;">
+            <input id="cfg-new-opt" type="text" placeholder="新增下拉選項" />
+            <button type="button" id="cfg-add-opt" class="btn btn-sm">新增選項</button>
+          </div>
+          <div id="cfg-opt-table" class="table-scroll">
+            <table>
+              <thead><tr><th>排序</th><th>選項</th><th>移除</th></tr></thead>
+              <tbody>
+                ${(colMeta.options || []).map((opt, idx) => `
+                  <tr>
+                    <td>
+                      <button type="button" class="btn btn-sm btn-secondary" data-dir="up" data-idx="${idx}" ${idx === 0 ? 'disabled' : ''}>↑</button>
+                      <button type="button" class="btn btn-sm btn-secondary" data-dir="down" data-idx="${idx}" ${idx === colMeta.options.length - 1 ? 'disabled' : ''}>↓</button>
+                    </td>
+                    <td>${opt}</td>
+                    <td><button type="button" class="btn btn-sm btn-danger" data-rm="${idx}">移除</button></td>
+                  </tr>
+                `).join('') || '<tr><td colspan="3">尚無選項</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div style="margin-top:12px; display:flex; gap:8px; align-items:center;">
+          <button type="button" id="cfg-apply-btn" class="btn btn-sm btn-success">套用欄位設定</button>
+          <span id="cfg-msg" class="msg" style="margin:0;"></span>
+        </div>
+      </section>
+    `;
+
+    document.getElementById('adm-close-panel').addEventListener('click', closeAdmin);
+
+    document.getElementById('cfg-col-select').addEventListener('change', (e) => {
+      // 切換欄位前先暫存目前欄位修改
+      syncCurrentDraftFromForm();
+      currentCol = e.target.value;
+      renderPanel();
+    });
+
+    document.getElementById('cfg-use-dropdown').addEventListener('change', (e) => {
+      if (isForbiddenDropdown) return;
+      meta[currentCol].useDropdown = e.target.checked;
+      document.getElementById('cfg-options-box').classList.toggle('hidden', !e.target.checked);
+    });
+
+    document.getElementById('cfg-add-opt')?.addEventListener('click', () => {
+      const val = document.getElementById('cfg-new-opt').value.trim();
+      if (!val) return;
+      if (!Array.isArray(meta[currentCol].options)) meta[currentCol].options = [];
+      if (!meta[currentCol].options.includes(val)) {
+        meta[currentCol].options.push(val);
+      }
+      meta[currentCol].label = document.getElementById('cfg-col-label').value.trim() || currentCol;
+      renderPanel();
+    });
+
+    adminContainer.querySelectorAll('[data-dir]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.idx);
+        const step = btn.dataset.dir === 'up' ? -1 : 1;
+        const list = meta[currentCol].options;
+        const tmp = list[idx];
+        list[idx] = list[idx + step];
+        list[idx + step] = tmp;
+        renderPanel();
+      });
+    });
+
+    adminContainer.querySelectorAll('[data-rm]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        meta[currentCol].options.splice(Number(btn.dataset.rm), 1);
+        renderPanel();
+      });
+    });
+
+    function syncCurrentDraftFromForm() {
+      const labelInput = document.getElementById('cfg-col-label');
+      const ddCheckbox = document.getElementById('cfg-use-dropdown');
+      if (!meta[currentCol]) meta[currentCol] = { label: currentCol, useDropdown: false, options: [] };
+      meta[currentCol].label = String(labelInput?.value || currentCol).trim() || currentCol;
+      meta[currentCol].useDropdown = isForbiddenDropdown ? false : Boolean(ddCheckbox?.checked);
+    }
+
+    document.getElementById('cfg-apply-btn').addEventListener('click', () => {
+      syncCurrentDraftFromForm();
+      saveFieldMeta(meta);
+      if (typeof payload?.onMetaUpdated === 'function') {
+        payload.onMetaUpdated(meta);
+      }
+      const msg = document.getElementById('cfg-msg');
+      msg.className = 'msg ok';
+      msg.textContent = '已套用至員工清單';
+    });
+  }
+
+  renderPanel();
 }
