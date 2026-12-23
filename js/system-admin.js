@@ -219,7 +219,6 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
   );
 
   const checkedRowIndices = new Set();
-  let activeRowIdx = null;
   const dirtyCells = new Set();
   const invalidCells = new Set();
   const dropdownFilters = {};
@@ -310,6 +309,20 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
       });
   }
 
+  function countOptionAcrossAllUsers(col, optVal) {
+    return rows.reduce((cnt, r) => (String(r[col] ?? '') === String(optVal) ? cnt + 1 : cnt), 0);
+  }
+
+  function toggleRowSelection(rIdx) {
+    if (!allowEdit || !rows[rIdx]) return;
+    if (checkedRowIndices.has(rIdx)) {
+      checkedRowIndices.delete(rIdx);
+    } else {
+      checkedRowIndices.add(rIdx);
+    }
+    draw();
+  }
+
   function applyBulkValueToCheckedRows() {
     if (!allowEdit) return;
     if (checkedRowIndices.size === 0) {
@@ -397,7 +410,7 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
           join_date: normalizeDateInputValue(r.join_date) || (isNewItem && USER_DEFAULTS.joinDateUseTodayOnCreate ? getTodayDateString() : ''),
           leave_date: isNewItem ? '' : normalizeDateInputValue(r.leave_date),
           updated_at: getNowDateTimeString(),
-          password: USER_DEFAULTS.defaultPasswordEqualsUserId ? uid : uid
+          password: uid
         };
 
         const resp = await apiFetch('/api/admin/users/save', {
@@ -624,7 +637,7 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
     }
 
     return `
-      <div style="background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:12px; display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+      <div style="background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:10px 12px; display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
         <span style="font-size:0.84rem; font-weight:700;">批次改值（已勾選 ${checkedRowIndices.size} 列）：</span>
         <select id="bulk-col-select" style="width:auto; min-width:150px;">${colOpts}</select>
         ${valueInputHtml}
@@ -642,16 +655,32 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
       return `
         <div style="display:flex; align-items:center; gap:6px;">
           <span style="font-size:0.82rem; font-weight:600; color:var(--muted);">${label}：</span>
-          <select class="dd-filter-select" data-col="${col}" style="width:auto; min-width:130px; padding:5px 8px; font-size:0.84rem;">
-            <option value="">全部</option>
-            ${opts.map((o) => `<option value="${esc(o)}" ${o === currentVal ? 'selected' : ''}>${esc(o)}</option>`).join('')}
+          <select class="dd-filter-select" data-col="${col}" style="width:auto; min-width:155px; padding:5px 8px; font-size:0.84rem;">
+            <option value="">全部（${rows.length}）</option>
+            ${opts.map((o) => {
+              const cnt = countOptionAcrossAllUsers(col, o);
+              return `<option value="${esc(o)}" ${o === currentVal ? 'selected' : ''}>${esc(o)}（${cnt}）</option>`;
+            }).join('')}
           </select>
         </div>
       `;
     });
 
+    const categoryStatsBadges = ddCols.map((col) => {
+      const label = esc(fieldMeta[col]?.label || col);
+      const opts = fieldMeta[col].options || [];
+      const itemsText = opts.map((o) => `${esc(o)}：${countOptionAcrossAllUsers(col, o)}`).join('、');
+      return `<span style="background:#f1f5f9; border:1px solid var(--border); border-radius:8px; padding:4px 8px; font-size:0.8rem;"><strong>${label}</strong>（${itemsText || '無選項'}）</span>`;
+    });
+
     return `
-      <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:12px;">
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:8px;">
+        <span style="background:#e0f2fe; color:var(--primary-dark); border-radius:8px; padding:4px 10px; font-size:0.82rem; font-weight:700;">
+          全部員工數：${rows.length} 人
+        </span>
+        ${categoryStatsBadges.join('')}
+      </div>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
         <input type="text" id="user-kw-filter" value="${esc(keywordFilter)}" placeholder="模糊搜尋（員編、姓名、單位、身分...）" style="width:auto; min-width:220px; padding:5px 9px; font-size:0.84rem;" />
         ${filterItems.join('')}
         <button type="button" id="btn-clear-filters" class="btn btn-sm btn-secondary">清除篩選</button>
@@ -666,82 +695,80 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
     const allFilteredChecked = filtered.length > 0 && filtered.every(({ rIdx }) => checkedRowIndices.has(rIdx));
 
     container.innerHTML = `
-      <section class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px; flex-wrap:wrap;">
-          <div>
+      <div style="display:flex; flex-direction:column; gap:12px;">
+        <section class="card" style="position:sticky; top:0; z-index:10; margin:0;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px; flex-wrap:wrap;">
             <h2 style="margin:0;">員工清單維護</h2>
-            <div style="font-size:0.8rem; color:var(--muted); margin-top:2px;">
-              下拉設定已同步至 D1；點選列可標示底色並彈窗編輯；黃底為已修改；紅框為不在下拉選項內；員工編號與 FEMH_ID 建立後不可修改；不可刪除人員。
-            </div>
+            ${allowEdit ? `
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" id="btn-open-new-modal" class="btn btn-sm">＋ 新增</button>
+                <button type="button" id="btn-save-batch" class="btn btn-sm btn-success" ${saving ? 'disabled' : ''}>${saving ? '存檔中...' : '存檔'}</button>
+                <button type="button" id="btn-open-dd-modal" class="btn btn-sm btn-secondary" ${saving ? 'disabled' : ''}>下拉式清單維護</button>
+              </div>
+            ` : ''}
           </div>
-          ${allowEdit ? `
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <button type="button" id="btn-open-new-modal" class="btn btn-sm">＋ 新增</button>
-              <button type="button" id="btn-save-batch" class="btn btn-sm btn-success" ${saving ? 'disabled' : ''}>${saving ? '存檔中...' : '存檔'}</button>
-              <button type="button" id="btn-open-dd-modal" class="btn btn-sm btn-secondary" ${saving ? 'disabled' : ''}>下拉式清單維護</button>
-            </div>
-          ` : ''}
-        </div>
 
-        ${noticeText ? `<div class="msg err" style="margin-bottom:10px;">${esc(noticeText)}</div>` : ''}
-        ${renderDynamicDropdownFilters()}
-        ${allowEdit ? renderBatchSetterControl() : ''}
+          ${noticeText ? `<div class="msg err" style="margin-bottom:10px;">${esc(noticeText)}</div>` : ''}
+          ${renderDynamicDropdownFilters()}
+          ${allowEdit ? renderBatchSetterControl() : ''}
+        </section>
 
-        <div class="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                ${allowEdit ? `
-                  <th>
-                    <label style="display:inline-flex; align-items:center; gap:4px; margin:0; cursor:pointer;">
-                      <input type="checkbox" id="chk-select-all" ${allFilteredChecked ? 'checked' : ''} style="width:auto;" />
-                      <span>全選</span>
-                    </label>
-                  </th>
-                ` : ''}
-                ${USER_COLUMNS.map((col) => `<th>${esc(fieldMeta[col]?.label || col)}</th>`).join('')}
-                ${allowEdit ? '<th>操作</th>' : ''}
-              </tr>
-            </thead>
-            <tbody>
-              ${filtered.map(({ row, rIdx }) => {
-                const isChecked = checkedRowIndices.has(rIdx);
-                const isActive = activeRowIdx === rIdx;
-                const rowBg = (isChecked || isActive) ? '#e0f2fe' : '#ffffff';
+        <section class="card" style="margin:0; padding:12px;">
+          <div class="table-scroll" style="max-height:62vh; overflow:auto;">
+            <table style="border-collapse:separate; border-spacing:0;">
+              <thead>
+                <tr>
+                  ${allowEdit ? `
+                    <th style="position:sticky; top:0; z-index:2; background:#f8fafc;">
+                      <label style="display:inline-flex; align-items:center; gap:4px; margin:0; cursor:pointer;">
+                        <input type="checkbox" id="chk-select-all" ${allFilteredChecked ? 'checked' : ''} style="width:auto;" />
+                        <span>全選</span>
+                      </label>
+                    </th>
+                  ` : ''}
+                  ${USER_COLUMNS.map((col) => `<th style="position:sticky; top:0; z-index:2; background:#f8fafc;">${esc(fieldMeta[col]?.label || col)}</th>`).join('')}
+                  ${allowEdit ? '<th style="position:sticky; top:0; z-index:2; background:#f8fafc;">操作</th>' : ''}
+                </tr>
+              </thead>
+              <tbody>
+                ${filtered.map(({ row, rIdx }) => {
+                  const isChecked = checkedRowIndices.has(rIdx);
+                  const rowBg = isChecked ? '#e0f2fe' : '#ffffff';
 
-                return `
-                  <tr data-row-idx="${rIdx}" style="background:${rowBg}; cursor:pointer;">
-                    ${allowEdit ? `
-                      <td style="background:${rowBg};">
-                        <input type="checkbox" class="row-bulk-chk" data-r="${rIdx}" ${isChecked ? 'checked' : ''} style="width:auto;" />
-                      </td>
-                    ` : ''}
-                    ${USER_COLUMNS.map((col) => {
-                      const k = cellKey(rIdx, col);
-                      const isDirty = dirtyCells.has(k);
-                      const isInvalid = invalidCells.has(k);
-                      const val = String(row[col] ?? '');
-                      const cellBg = isInvalid ? '#fee2e2' : (isDirty ? '#fef08a' : rowBg);
-                      const border = isInvalid ? '2px solid #dc2626' : '1px solid var(--border)';
-                      return `
-                        <td style="background:${cellBg}; border:${border};">
-                          ${val === '' ? '-' : esc(val)}
+                  return `
+                    <tr data-row-idx="${rIdx}" style="background:${rowBg}; cursor:pointer;">
+                      ${allowEdit ? `
+                        <td style="background:${rowBg};">
+                          <input type="checkbox" class="row-bulk-chk" data-r="${rIdx}" ${isChecked ? 'checked' : ''} style="width:auto;" />
                         </td>
-                      `;
-                    }).join('')}
-                    ${allowEdit ? `
-                      <td style="background:${rowBg}; display:flex; gap:6px;">
-                        <button type="button" class="btn btn-sm btn-secondary btn-edit-row" data-r="${rIdx}">編輯</button>
-                        <button type="button" class="btn btn-sm btn-secondary btn-reset-pwd" data-uid="${esc(row.user_id || '')}">重置密碼</button>
-                      </td>
-                    ` : ''}
-                  </tr>
-                `;
-              }).join('') || `<tr><td colspan="${USER_COLUMNS.length + (allowEdit ? 2 : 0)}">無符合條件的人員資料</td></tr>`}
-            </tbody>
-          </table>
-        </div>
-      </section>
+                      ` : ''}
+                      ${USER_COLUMNS.map((col) => {
+                        const k = cellKey(rIdx, col);
+                        const isDirty = dirtyCells.has(k);
+                        const isInvalid = invalidCells.has(k);
+                        const val = String(row[col] ?? '');
+                        const cellBg = isInvalid ? '#fee2e2' : (isDirty ? '#fef08a' : rowBg);
+                        const border = isInvalid ? '2px solid #dc2626' : '1px solid var(--border)';
+                        return `
+                          <td style="background:${cellBg}; border:${border};">
+                            ${val === '' ? '-' : esc(val)}
+                          </td>
+                        `;
+                      }).join('')}
+                      ${allowEdit ? `
+                        <td style="background:${rowBg}; display:flex; gap:6px;">
+                          <button type="button" class="btn btn-sm btn-secondary btn-edit-row" data-r="${rIdx}">編輯</button>
+                          <button type="button" class="btn btn-sm btn-secondary btn-reset-pwd" data-uid="${esc(row.user_id || '')}">重置密碼</button>
+                        </td>
+                      ` : ''}
+                    </tr>
+                  `;
+                }).join('') || `<tr><td colspan="${USER_COLUMNS.length + (allowEdit ? 2 : 0)}">無符合條件的人員資料</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
     `;
 
     document.getElementById('user-kw-filter')?.addEventListener('input', (e) => {
@@ -813,24 +840,20 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
         const rIdx = Number(chk.dataset.r);
         if (chk.checked) checkedRowIndices.add(rIdx);
         else checkedRowIndices.delete(rIdx);
-        activeRowIdx = rIdx;
         draw();
       });
     });
 
     container.querySelectorAll('tbody tr[data-row-idx]').forEach((tr) => {
       tr.addEventListener('click', () => {
-        activeRowIdx = Number(tr.dataset.rowIdx);
-        draw();
+        toggleRowSelection(Number(tr.dataset.rowIdx));
       });
     });
 
     container.querySelectorAll('.btn-edit-row').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        const rIdx = Number(btn.dataset.r);
-        activeRowIdx = rIdx;
-        openRowEditModal(rIdx);
+        openRowEditModal(Number(btn.dataset.r));
       });
     });
 
