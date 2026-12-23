@@ -668,18 +668,31 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
   function renderTagFiltersAndStats(filteredCount) {
     const ddCols = getDropdownColumns();
 
-    const fieldCards = ddCols.map((col) => {
+    const totalCardHtml = `
+      <div style="order:1; flex:0 1 auto; width:fit-content; min-width:136px; background:var(--surface-2, #f8fafc); border:1px solid var(--border, #e2e8f0); border-radius:8px; padding:7px 12px; display:flex; flex-direction:column; justify-content:center; gap:4px; box-sizing:border-box;">
+        <span style="font-size:0.8rem; font-weight:700; color:var(--muted, #475569); white-space:nowrap;">全部員工數</span>
+        <div style="display:flex; align-items:baseline; gap:8px; flex-wrap:wrap;">
+          <span style="font-size:1.02rem; font-weight:800; color:var(--primary, #0284c7); white-space:nowrap;">${rows.length} 人</span>
+          <span style="font-size:0.75rem; color:var(--muted, #64748b); white-space:nowrap;">篩選：${filteredCount} 人</span>
+        </div>
+      </div>
+    `;
+
+    const fieldCards = ddCols.map((col, idx) => {
       const label = esc(fieldMeta[col]?.label || col);
       const pickedSet = selectedFilterSets[col] || new Set();
       const hasPicked = pickedSet.size > 0;
       const sumCnt = calcSelectedSumForColumn(col);
       const opts = fieldMeta[col].options || [];
 
-      // 「所屬單位」或選項超過 8 個的欄位，自動整格橫向佔滿
-      const isFullRow = col === 'department' || opts.length > 8;
+      const isStatusCard = col === 'status';
+      const isFullRow = col === 'department' || (!isStatusCard && opts.length > 8);
+
+      // 排序：全部員工數(1) -> 狀態(2) -> 其他小卡(10+) -> 所屬單位/長列(99)
+      const orderNum = isStatusCard ? 2 : (isFullRow ? 99 : 10 + idx);
       const cardFlexStyle = isFullRow
-        ? 'flex: 1 1 100%; width: 100%;'
-        : 'flex: 0 1 auto; width: fit-content; max-width: 100%;';
+        ? `order:${orderNum}; flex:1 1 100%; width:100%;`
+        : `order:${orderNum}; flex:0 1 auto; width:fit-content; max-width:100%;`;
 
       const chipsHtml = opts.map((o) => {
         const strOpt = String(o);
@@ -726,10 +739,6 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
 
     return `
       <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:8px; padding:6px 10px; background:var(--surface-2, #f8fafc); border:1px solid var(--border, #e2e8f0); border-radius:8px;">
-        <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap; font-size:0.83rem;">
-          <span>全部員工數：<strong style="color:var(--primary, #0284c7);">${rows.length}</strong> 人</span>
-          <span style="color:var(--muted, #64748b);">篩選結果：<strong>${filteredCount}</strong> 人</span>
-        </div>
         <div style="display:flex; align-items:center; gap:8px; flex:1; max-width:460px; min-width:240px;">
           <input
             type="text"
@@ -742,7 +751,8 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
         </div>
       </div>
 
-      <div style="display:flex; flex-wrap:wrap; align-items:flex-start; gap:8px; margin-bottom:8px;">
+      <div style="display:flex; flex-wrap:wrap; align-items:stretch; gap:8px; margin-bottom:8px;">
+        ${totalCardHtml}
         ${fieldCards.join('')}
       </div>
     `;
