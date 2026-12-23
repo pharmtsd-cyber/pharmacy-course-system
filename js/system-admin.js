@@ -675,6 +675,12 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
       const sumCnt = calcSelectedSumForColumn(col);
       const opts = fieldMeta[col].options || [];
 
+      // 「所屬單位」或選項超過 8 個的欄位，自動整格橫向佔滿
+      const isFullRow = col === 'department' || opts.length > 8;
+      const cardFlexStyle = isFullRow
+        ? 'flex: 1 1 100%; width: 100%;'
+        : 'flex: 0 1 auto; width: fit-content; max-width: 100%;';
+
       const chipsHtml = opts.map((o) => {
         const strOpt = String(o);
         const cnt = countOptionAcrossAllUsers(col, strOpt);
@@ -693,7 +699,7 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
             data-col="${col}"
             data-val="${esc(strOpt)}"
             aria-pressed="${isSelected ? 'true' : 'false'}"
-            style="display:inline-flex; align-items:center; gap:5px; padding:3px 8px; border-radius:999px; border:1px solid ${chipBorder}; background:${chipBg}; color:${chipColor}; font-size:0.77rem; line-height:1.3; cursor:pointer;"
+            style="display:inline-flex; align-items:center; gap:5px; padding:3px 8px; border-radius:999px; border:1px solid ${chipBorder}; background:${chipBg}; color:${chipColor}; font-size:0.77rem; line-height:1.3; cursor:pointer; white-space:nowrap;"
           >
             <span>${esc(strOpt)}</span>
             <span style="background:${badgeBg}; padding:0 6px; border-radius:999px; font-weight:700; font-size:0.73rem;">${cnt}</span>
@@ -702,13 +708,13 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
       }).join('');
 
       const sumBadge = hasPicked
-        ? `<span style="background:#e0f2fe; color:var(--primary-dark, #0369a1); border-radius:999px; padding:1px 8px; font-size:0.74rem; font-weight:700;">已選 ${pickedSet.size} 項・合計 ${sumCnt} 人</span>`
+        ? `<span style="background:#e0f2fe; color:var(--primary-dark, #0369a1); border-radius:999px; padding:1px 8px; font-size:0.74rem; font-weight:700; white-space:nowrap;">已選 ${pickedSet.size} 項・合計 ${sumCnt} 人</span>`
         : '';
 
       return `
-        <div style="background:var(--surface-2, #f8fafc); border:1px solid var(--border, #e2e8f0); border-radius:8px; padding:7px 10px; display:flex; flex-direction:column; gap:5px;">
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;">
-            <span style="font-size:0.8rem; font-weight:700; color:var(--text, #334155);">${label}</span>
+        <div style="${cardFlexStyle} background:var(--surface-2, #f8fafc); border:1px solid var(--border, #e2e8f0); border-radius:8px; padding:7px 10px; display:flex; flex-direction:column; gap:5px; box-sizing:border-box;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+            <span style="font-size:0.8rem; font-weight:700; color:var(--text, #334155); white-space:nowrap;">${label}</span>
             ${sumBadge}
           </div>
           <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
@@ -736,7 +742,7 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
         </div>
       </div>
 
-      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:8px; margin-bottom:8px;">
+      <div style="display:flex; flex-wrap:wrap; align-items:flex-start; gap:8px; margin-bottom:8px;">
         ${fieldCards.join('')}
       </div>
     `;
