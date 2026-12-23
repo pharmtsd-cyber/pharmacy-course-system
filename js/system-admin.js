@@ -644,23 +644,36 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
     if (hasDropdown(batchTargetCol)) {
       const opts = fieldMeta[batchTargetCol].options;
       valueInputHtml = `
-        <select id="bulk-val-input" style="width:auto; min-width:160px;">
+        <select id="bulk-val-input" style="width:auto; min-width:150px; padding:5px 8px; font-size:0.83rem;">
           <option value="">-- 選擇下拉選項 --</option>
           ${opts.map((o) => `<option value="${esc(o)}" ${o === batchFillValue ? 'selected' : ''}>${esc(o)}</option>`).join('')}
         </select>
       `;
     } else {
       valueInputHtml = `
-        <input type="text" id="bulk-val-input" value="${esc(batchFillValue)}" placeholder="輸入要批次填入的值" style="width:auto; min-width:160px;" />
+        <input type="text" id="bulk-val-input" value="${esc(batchFillValue)}" placeholder="輸入要批次填入的值" style="width:auto; min-width:150px; padding:5px 8px; font-size:0.83rem;" />
       `;
     }
 
     return `
-      <div style="background:var(--surface-2, #f8fafc); border:1px solid var(--border, #e2e8f0); border-radius:8px; padding:8px 12px; display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-        <span style="font-size:0.82rem; font-weight:700; color:var(--text, #1e293b);">批次改值（已勾選 ${checkedRowIndices.size} 列）：</span>
-        <select id="bulk-col-select" style="width:auto; min-width:155px; padding:5px 8px; font-size:0.83rem;">${colOpts}</select>
-        ${valueInputHtml}
-        <button type="button" id="btn-apply-bulk" class="btn btn-sm">套用至勾選列</button>
+      <div style="background:var(--surface-2, #f8fafc); border:1px solid var(--border, #e2e8f0); border-radius:8px; padding:8px 12px; display:flex; gap:12px; flex-wrap:wrap; align-items:center; justify-content:space-between;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <span style="font-size:0.82rem; font-weight:700; color:var(--text, #1e293b); white-space:nowrap;">批次改值（已勾選 ${checkedRowIndices.size} 列）：</span>
+          <select id="bulk-col-select" style="width:auto; min-width:150px; padding:5px 8px; font-size:0.83rem;">${colOpts}</select>
+          ${valueInputHtml}
+          <button type="button" id="btn-apply-bulk" class="btn btn-sm">套用至勾選列</button>
+        </div>
+
+        <div style="display:flex; gap:8px; align-items:center; flex:1; min-width:240px; max-width:420px;">
+          <input
+            type="text"
+            id="user-kw-filter"
+            value="${esc(keywordFilter)}"
+            placeholder="模糊搜尋（員編、姓名、單位、身分...）"
+            style="flex:1; min-width:160px; padding:5px 10px; font-size:0.83rem; border-radius:6px; border:1px solid var(--border); background:#fff;"
+          />
+          <button type="button" id="btn-clear-filters" class="btn btn-sm btn-secondary" ${hasAnyActiveFilter() ? '' : 'disabled'}>清除篩選</button>
+        </div>
       </div>
     `;
   }
@@ -668,31 +681,37 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
   function renderTagFiltersAndStats(filteredCount) {
     const ddCols = getDropdownColumns();
 
+    // 12 欄網格分配：全部員工數(2) + 狀態(2) + 身分(2) + 學生身分(2) + 教師身分(2) + 資訊權限(1) + 進階(1) = 12 欄
+    const colSpanMap = {
+      status: 'span 2',
+      mgmt_role: 'span 2',
+      student_role: 'span 2',
+      teacher_role: 'span 2',
+      info_level: 'span 1',
+      prof_level: 'span 1'
+    };
+
     const totalCardHtml = `
-      <div style="order:1; flex:0 1 auto; width:fit-content; min-width:136px; background:var(--surface-2, #f8fafc); border:1px solid var(--border, #e2e8f0); border-radius:8px; padding:7px 12px; display:flex; flex-direction:column; justify-content:center; gap:4px; box-sizing:border-box;">
+      <div style="grid-column:span 2; background:var(--surface-2, #f8fafc); border:1px solid var(--border, #e2e8f0); border-radius:8px; padding:7px 10px; display:flex; flex-direction:column; justify-content:center; gap:4px; box-sizing:border-box;">
         <span style="font-size:0.8rem; font-weight:700; color:var(--muted, #475569); white-space:nowrap;">全部員工數</span>
         <div style="display:flex; align-items:baseline; gap:8px; flex-wrap:wrap;">
           <span style="font-size:1.02rem; font-weight:800; color:var(--primary, #0284c7); white-space:nowrap;">${rows.length} 人</span>
-          <span style="font-size:0.75rem; color:var(--muted, #64748b); white-space:nowrap;">篩選：${filteredCount} 人</span>
+          <span style="font-size:0.74rem; color:var(--muted, #64748b); white-space:nowrap;">篩選：${filteredCount}</span>
         </div>
       </div>
     `;
 
-    const fieldCards = ddCols.map((col, idx) => {
+    const fieldCards = ddCols.map((col) => {
       const label = esc(fieldMeta[col]?.label || col);
       const pickedSet = selectedFilterSets[col] || new Set();
       const hasPicked = pickedSet.size > 0;
       const sumCnt = calcSelectedSumForColumn(col);
       const opts = fieldMeta[col].options || [];
 
-      const isStatusCard = col === 'status';
-      const isFullRow = col === 'department' || (!isStatusCard && opts.length > 8);
-
-      // 排序：全部員工數(1) -> 狀態(2) -> 其他小卡(10+) -> 所屬單位/長列(99)
-      const orderNum = isStatusCard ? 2 : (isFullRow ? 99 : 10 + idx);
-      const cardFlexStyle = isFullRow
-        ? `order:${orderNum}; flex:1 1 100%; width:100%;`
-        : `order:${orderNum}; flex:0 1 auto; width:fit-content; max-width:100%;`;
+      const isFullRow = col === 'department';
+      const gridColStyle = isFullRow
+        ? 'grid-column: 1 / -1;'
+        : `grid-column: ${colSpanMap[col] || 'span 2'};`;
 
       const chipsHtml = opts.map((o) => {
         const strOpt = String(o);
@@ -712,46 +731,33 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
             data-col="${col}"
             data-val="${esc(strOpt)}"
             aria-pressed="${isSelected ? 'true' : 'false'}"
-            style="display:inline-flex; align-items:center; gap:5px; padding:3px 8px; border-radius:999px; border:1px solid ${chipBorder}; background:${chipBg}; color:${chipColor}; font-size:0.77rem; line-height:1.3; cursor:pointer; white-space:nowrap;"
+            style="display:inline-flex; align-items:center; gap:4px; padding:2px 7px; border-radius:999px; border:1px solid ${chipBorder}; background:${chipBg}; color:${chipColor}; font-size:0.75rem; line-height:1.3; cursor:pointer; white-space:nowrap;"
           >
             <span>${esc(strOpt)}</span>
-            <span style="background:${badgeBg}; padding:0 6px; border-radius:999px; font-weight:700; font-size:0.73rem;">${cnt}</span>
+            <span style="background:${badgeBg}; padding:0 5px; border-radius:999px; font-weight:700; font-size:0.71rem;">${cnt}</span>
           </button>
         `;
       }).join('');
 
       const sumBadge = hasPicked
-        ? `<span style="background:#e0f2fe; color:var(--primary-dark, #0369a1); border-radius:999px; padding:1px 8px; font-size:0.74rem; font-weight:700; white-space:nowrap;">已選 ${pickedSet.size} 項・合計 ${sumCnt} 人</span>`
+        ? `<span style="background:#e0f2fe; color:var(--primary-dark, #0369a1); border-radius:999px; padding:1px 7px; font-size:0.72rem; font-weight:700; white-space:nowrap;">已選 ${pickedSet.size}・合計 ${sumCnt}</span>`
         : '';
 
       return `
-        <div style="${cardFlexStyle} background:var(--surface-2, #f8fafc); border:1px solid var(--border, #e2e8f0); border-radius:8px; padding:7px 10px; display:flex; flex-direction:column; gap:5px; box-sizing:border-box;">
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
-            <span style="font-size:0.8rem; font-weight:700; color:var(--text, #334155); white-space:nowrap;">${label}</span>
+        <div style="${gridColStyle} background:var(--surface-2, #f8fafc); border:1px solid var(--border, #e2e8f0); border-radius:8px; padding:7px 10px; display:flex; flex-direction:column; gap:5px; box-sizing:border-box; min-width:0;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;">
+            <span style="font-size:0.79rem; font-weight:700; color:var(--text, #334155); white-space:nowrap;">${label}</span>
             ${sumBadge}
           </div>
-          <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
-            ${chipsHtml || '<span style="font-size:0.76rem; color:var(--muted, #94a3b8);">無選項</span>'}
+          <div style="display:flex; gap:4px; flex-wrap:wrap; align-items:center;">
+            ${chipsHtml || '<span style="font-size:0.75rem; color:var(--muted, #94a3b8);">無選項</span>'}
           </div>
         </div>
       `;
     });
 
     return `
-      <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:8px; padding:6px 10px; background:var(--surface-2, #f8fafc); border:1px solid var(--border, #e2e8f0); border-radius:8px;">
-        <div style="display:flex; align-items:center; gap:8px; flex:1; max-width:460px; min-width:240px;">
-          <input
-            type="text"
-            id="user-kw-filter"
-            value="${esc(keywordFilter)}"
-            placeholder="模糊搜尋（員編、姓名、單位、身分...）"
-            style="flex:1; min-width:170px; padding:5px 10px; font-size:0.83rem; border-radius:6px; border:1px solid var(--border);"
-          />
-          <button type="button" id="btn-clear-filters" class="btn btn-sm btn-secondary" ${hasAnyActiveFilter() ? '' : 'disabled'}>清除篩選</button>
-        </div>
-      </div>
-
-      <div style="display:flex; flex-wrap:wrap; align-items:stretch; gap:8px; margin-bottom:8px;">
+      <div style="display:grid; grid-template-columns:repeat(12, minmax(0, 1fr)); gap:8px; margin-bottom:8px;">
         ${totalCardHtml}
         ${fieldCards.join('')}
       </div>
