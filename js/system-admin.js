@@ -7,17 +7,36 @@ const USER_COLUMNS = [
   'status',
   'join_date',
   'leave_date',
-  'last_seen_in_group',
-  'last_sync_at',
-  'info_level',
+  'department',
   'mgmt_role',
   'student_role',
   'teacher_role',
+  'info_level',
   'is_admin',
-  'department',
   'updated_at',
-  'prof_level'
+  'prof_level',
+  'last_seen_in_group',
+  'last_sync_at'
 ];
+
+const DEFAULT_FIELD_LABELS = {
+  user_id: '員工編號',
+  name: '姓名',
+  email: 'FEMH_ID',
+  status: '狀態',
+  join_date: '到職日期',
+  leave_date: '離職日期',
+  department: '所屬單位',
+  mgmt_role: '身分',
+  student_role: '學生身分',
+  teacher_role: '教師身分',
+  info_level: '資訊權限',
+  is_admin: '系統管理員',
+  updated_at: '更新時間',
+  prof_level: '進階',
+  last_seen_in_group: '最近單位',
+  last_sync_at: '最近登入時間'
+};
 
 const FORBIDDEN_DROPDOWN_FIELDS = new Set([
   'user_id',
@@ -31,9 +50,8 @@ const FORBIDDEN_DROPDOWN_FIELDS = new Set([
 
 const LOCKED_AFTER_CREATE_FIELDS = new Set(['user_id', 'email']);
 const READONLY_SYSTEM_FIELDS = new Set(['last_seen_in_group', 'last_sync_at', 'updated_at']);
-const STORAGE_KEY_FIELD_META = 'femh_user_sheet_field_meta_v1';
+const STORAGE_KEY_FIELD_META = 'femh_user_sheet_field_meta_v2';
 
-// 集中管理預設值，方便日後維護與回顧
 const USER_DEFAULTS = {
   status: '在職',
   department: '藥學部',
@@ -84,7 +102,11 @@ function normalizeDateInputValue(val) {
 function defaultFieldMeta() {
   const meta = {};
   for (const col of USER_COLUMNS) {
-    meta[col] = { label: col, useDropdown: false, options: [] };
+    meta[col] = {
+      label: DEFAULT_FIELD_LABELS[col] || col,
+      useDropdown: false,
+      options: []
+    };
   }
   return meta;
 }
@@ -96,7 +118,7 @@ function loadFieldMeta() {
     for (const col of USER_COLUMNS) {
       if (raw[col]) {
         base[col] = {
-          label: String(raw[col].label || col).trim() || col,
+          label: String(raw[col].label || DEFAULT_FIELD_LABELS[col] || col).trim() || (DEFAULT_FIELD_LABELS[col] || col),
           useDropdown: FORBIDDEN_DROPDOWN_FIELDS.has(col) ? false : Boolean(raw[col].useDropdown),
           options: FORBIDDEN_DROPDOWN_FIELDS.has(col)
             ? []
@@ -179,10 +201,10 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
     ddCols.forEach((col) => {
       if (!(col in dropdownFilters)) dropdownFilters[col] = '';
     });
-    if (!batchTargetCol || !ddCols.has(batchTargetCol)) {
-      const editableCols = USER_COLUMNS.filter(
-        (c) => !READONLY_SYSTEM_FIELDS.has(c) && !LOCKED_AFTER_CREATE_FIELDS.has(c)
-      );
+    const editableCols = USER_COLUMNS.filter(
+      (c) => !READONLY_SYSTEM_FIELDS.has(c) && !LOCKED_AFTER_CREATE_FIELDS.has(c)
+    );
+    if (!batchTargetCol || !editableCols.includes(batchTargetCol)) {
       batchTargetCol = editableCols[0] || 'status';
     }
   }
@@ -329,7 +351,7 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
           join_date: normalizeDateInputValue(r.join_date) || (isNewItem && USER_DEFAULTS.joinDateUseTodayOnCreate ? getTodayDateString() : ''),
           leave_date: isNewItem ? '' : normalizeDateInputValue(r.leave_date),
           updated_at: getNowDateTimeString(),
-          password: USER_DEFAULTS.defaultPasswordEqualsUserId ? uid : uid
+          password: uid
         };
 
         const resp = await apiFetch('/api/admin/users/save', {
@@ -360,24 +382,28 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
     document.getElementById('user-row-modal')?.remove();
     const isNew = existingRowIdx === null || existingRowIdx === undefined;
     const baseRow = isNew ? {} : { ...rows[existingRowIdx] };
-    const isExistingLockedIdEmail = !isNew && String(baseRow.user_id || '').trim() !== '';
 
-    const newVisibleCols = [
+    // 新增：email、leave_date、last_seen_in_group、last_sync_at、updated_at、密碼不顯示；join_date 預設今天、prof_level 預設 P0
+    const newEditableCols = [
       'user_id',
       'name',
       'status',
       'join_date',
-      'info_level',
+      'department',
       'mgmt_role',
       'student_role',
       'teacher_role',
+      'info_level',
       'is_admin',
-      'department',
       'prof_level'
     ];
 
-    const editVisibleCols = USER_COLUMNS.filter((col) => col !== 'password');
-    const colsToRender = isNew ? newVisibleCols : editVisibleCols;
+    // 編輯：只顯示可編輯欄位，無法編輯的系統／鎖定欄位不出現
+    const editEditableCols = USER_COLUMNS.filter(
+      (col) => !READONLY_SYSTEM_FIELDS.has(col) && !LOCKED_AFTER_CREATE_FIELDS.has(col)
+    );
+
+    const colsToRender = isNew ? newEditableCols : editEditableCols;
 
     const modal = document.createElement('div');
     modal.id = 'user-row-modal';
@@ -392,17 +418,6 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
         if (col === 'join_date' && USER_DEFAULTS.joinDateUseTodayOnCreate) val = getTodayDateString();
         else if (col in USER_DEFAULTS && !val) val = USER_DEFAULTS[col];
         if (col === 'prof_level') val = USER_DEFAULTS.prof_level;
-      }
-
-      const locked = READONLY_SYSTEM_FIELDS.has(col) || (LOCKED_AFTER_CREATE_FIELDS.has(col) && isExistingLockedIdEmail);
-
-      if (locked) {
-        return `
-          <div class="form-group">
-            <label>${label}</label>
-            <input type="text" id="rmf-${col}" value="${esc(val)}" readonly style="background:#f8fafc; color:var(--muted);" />
-          </div>
-        `;
       }
 
       if (col === 'join_date' || col === 'leave_date') {
@@ -451,7 +466,7 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
     };
 
     modal.innerHTML = `
-      <div class="card" style="max-width:740px; width:100%; max-height:90vh; overflow-y:auto; margin:0;">
+      <div class="card" style="max-width:720px; width:100%; max-height:90vh; overflow-y:auto; margin:0;">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
           <h3 style="margin:0;">${isNew ? '新增人員' : `編輯人員（${esc(baseRow.user_id || '')}）`}</h3>
           <button type="button" id="rm-close-x" class="btn btn-sm btn-secondary">關閉</button>
@@ -474,51 +489,53 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
 
     modal.querySelector('#rm-form').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const uid = String(modal.querySelector('#rmf-user_id')?.value || '').trim().toUpperCase();
+      const uid = isNew
+        ? String(modal.querySelector('#rmf-user_id')?.value || '').trim().toUpperCase()
+        : String(baseRow.user_id || '').trim().toUpperCase();
       const name = String(modal.querySelector('#rmf-name')?.value || '').trim();
       const msgEl = modal.querySelector('#rm-msg');
       if (!uid || !name) {
         msgEl.className = 'msg err';
-        msgEl.textContent = 'user_id 與 name 為必填';
+        msgEl.textContent = '員工編號與姓名為必填';
         return;
       }
 
       const nowStr = getNowDateTimeString();
       const joinVal = isNew
         ? (normalizeDateInputValue(modal.querySelector('#rmf-join_date')?.value) || (USER_DEFAULTS.joinDateUseTodayOnCreate ? getTodayDateString() : ''))
-        : normalizeDateInputValue(modal.querySelector('#rmf-join_date')?.value);
+        : normalizeDateInputValue(modal.querySelector('#rmf-join_date')?.value ?? baseRow.join_date);
 
       const leaveVal = isNew
         ? ''
-        : normalizeDateInputValue(modal.querySelector('#rmf-leave_date')?.value);
+        : normalizeDateInputValue(modal.querySelector('#rmf-leave_date')?.value ?? baseRow.leave_date);
 
       const emailVal = isNew
         ? ''
-        : String(modal.querySelector('#rmf-email')?.value || baseRow.email || '').trim();
+        : String(baseRow.email || '').trim();
 
       const profVal = isNew
         ? (String(modal.querySelector('#rmf-prof_level')?.value || '').trim() || USER_DEFAULTS.prof_level)
-        : String(modal.querySelector('#rmf-prof_level')?.value || '').trim();
+        : String(modal.querySelector('#rmf-prof_level')?.value ?? baseRow.prof_level ?? '').trim();
 
       const payload = {
         is_new: isNew,
         user_id: uid,
         name,
         email: emailVal,
-        status: String(modal.querySelector('#rmf-status')?.value || USER_DEFAULTS.status).trim(),
-        department: String(modal.querySelector('#rmf-department')?.value || USER_DEFAULTS.department).trim(),
+        status: String(modal.querySelector('#rmf-status')?.value ?? baseRow.status ?? USER_DEFAULTS.status).trim(),
+        department: String(modal.querySelector('#rmf-department')?.value ?? baseRow.department ?? USER_DEFAULTS.department).trim(),
         prof_level: profVal,
-        info_level: String(modal.querySelector('#rmf-info_level')?.value || USER_DEFAULTS.info_level).trim(),
-        mgmt_role: String(modal.querySelector('#rmf-mgmt_role')?.value || USER_DEFAULTS.mgmt_role).trim(),
-        student_role: String(modal.querySelector('#rmf-student_role')?.value || USER_DEFAULTS.student_role).trim(),
-        teacher_role: String(modal.querySelector('#rmf-teacher_role')?.value || USER_DEFAULTS.teacher_role).trim(),
-        is_admin: String(modal.querySelector('#rmf-is_admin')?.value || USER_DEFAULTS.is_admin).trim(),
+        info_level: String(modal.querySelector('#rmf-info_level')?.value ?? baseRow.info_level ?? USER_DEFAULTS.info_level).trim(),
+        mgmt_role: String(modal.querySelector('#rmf-mgmt_role')?.value ?? baseRow.mgmt_role ?? USER_DEFAULTS.mgmt_role).trim(),
+        student_role: String(modal.querySelector('#rmf-student_role')?.value ?? baseRow.student_role ?? USER_DEFAULTS.student_role).trim(),
+        teacher_role: String(modal.querySelector('#rmf-teacher_role')?.value ?? baseRow.teacher_role ?? USER_DEFAULTS.teacher_role).trim(),
+        is_admin: String(modal.querySelector('#rmf-is_admin')?.value ?? baseRow.is_admin ?? USER_DEFAULTS.is_admin).trim(),
         join_date: joinVal,
         leave_date: leaveVal,
         last_seen_in_group: isNew ? '' : String(baseRow.last_seen_in_group || ''),
         last_sync_at: isNew ? '' : String(baseRow.last_sync_at || ''),
         updated_at: nowStr,
-        password: USER_DEFAULTS.defaultPasswordEqualsUserId ? uid : uid
+        password: uid
       };
 
       const resp = await apiFetch('/api/admin/users/save', {
@@ -591,7 +608,7 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
 
     return `
       <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:12px;">
-        <input type="text" id="user-kw-filter" value="${esc(keywordFilter)}" placeholder="搜尋員編、姓名、單位..." style="width:auto; min-width:190px; padding:5px 9px; font-size:0.84rem;" />
+        <input type="text" id="user-kw-filter" value="${esc(keywordFilter)}" placeholder="模糊搜尋（員編、姓名、單位、身分...）" style="width:auto; min-width:220px; padding:5px 9px; font-size:0.84rem;" />
         ${filterItems.join('')}
         <button type="button" id="btn-clear-filters" class="btn btn-sm btn-secondary">清除篩選</button>
       </div>
@@ -603,6 +620,7 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
     syncDropdownFiltersWithMeta();
     checkAllCells();
     const filtered = getFilteredRowEntries();
+    const allFilteredChecked = filtered.length > 0 && filtered.every(({ rIdx }) => checkedRowIndices.has(rIdx));
 
     container.innerHTML = `
       <section class="card">
@@ -610,7 +628,7 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
           <div>
             <h2 style="margin:0;">員工清單維護</h2>
             <div style="font-size:0.8rem; color:var(--muted); margin-top:2px;">
-              點選列可標示底色並彈窗編輯；黃底為已修改；紅框為不在下拉選項內；user_id 與 email 建立後不可修改；不可刪除人員。
+              點選列可標示底色並彈窗編輯；黃底為已修改；紅框為不在下拉選項內；員工編號與 FEMH_ID 建立後不可修改；不可刪除人員。
             </div>
           </div>
           ${allowEdit ? `
@@ -630,7 +648,14 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
           <table>
             <thead>
               <tr>
-                ${allowEdit ? '<th>勾選</th>' : ''}
+                ${allowEdit ? `
+                  <th>
+                    <label style="display:inline-flex; align-items:center; gap:4px; margin:0; cursor:pointer;">
+                      <input type="checkbox" id="chk-select-all" ${allFilteredChecked ? 'checked' : ''} style="width:auto;" />
+                      <span>全選</span>
+                    </label>
+                  </th>
+                ` : ''}
                 ${USER_COLUMNS.map((col) => `<th>${esc(fieldMeta[col]?.label || col)}</th>`).join('')}
                 ${allowEdit ? '<th>操作</th>' : ''}
               </tr>
@@ -695,6 +720,15 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
     });
 
     if (!allowEdit) return;
+
+    document.getElementById('chk-select-all')?.addEventListener('change', (e) => {
+      const checked = e.target.checked;
+      filtered.forEach(({ rIdx }) => {
+        if (checked) checkedRowIndices.add(rIdx);
+        else checkedRowIndices.delete(rIdx);
+      });
+      draw();
+    });
 
     document.getElementById('btn-open-new-modal')?.addEventListener('click', () => openRowEditModal(null));
     document.getElementById('btn-save-batch')?.addEventListener('click', saveBatch);
@@ -775,7 +809,7 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
 function openDropdownConfigModal(initialMeta, onApplied) {
   document.getElementById('dropdown-config-modal')?.remove();
   const meta = JSON.parse(JSON.stringify(initialMeta || defaultFieldMeta()));
-  let currentCol = USER_COLUMNS.find((c) => !FORBIDDEN_DROPDOWN_FIELDS.has(c)) || 'department';
+  let currentCol = USER_COLUMNS.find((c) => !FORBIDDEN_DROPDOWN_FIELDS.has(c)) || 'status';
 
   const modal = document.createElement('div');
   modal.id = 'dropdown-config-modal';
@@ -786,13 +820,16 @@ function openDropdownConfigModal(initialMeta, onApplied) {
     const labelEl = modal.querySelector('#cfg-col-label');
     const ddEl = modal.querySelector('#cfg-use-dropdown');
     const forbidden = FORBIDDEN_DROPDOWN_FIELDS.has(currentCol);
-    if (!meta[currentCol]) meta[currentCol] = { label: currentCol, useDropdown: false, options: [] };
-    meta[currentCol].label = String(labelEl?.value || currentCol).trim() || currentCol;
+    if (!meta[currentCol]) {
+      meta[currentCol] = { label: DEFAULT_FIELD_LABELS[currentCol] || currentCol, useDropdown: false, options: [] };
+    }
+    meta[currentCol].label = String(labelEl?.value || DEFAULT_FIELD_LABELS[currentCol] || currentCol).trim()
+      || (DEFAULT_FIELD_LABELS[currentCol] || currentCol);
     meta[currentCol].useDropdown = forbidden ? false : Boolean(ddEl?.checked);
   }
 
   function renderModal() {
-    const colMeta = meta[currentCol] || { label: currentCol, useDropdown: false, options: [] };
+    const colMeta = meta[currentCol] || { label: DEFAULT_FIELD_LABELS[currentCol] || currentCol, useDropdown: false, options: [] };
     const forbidden = FORBIDDEN_DROPDOWN_FIELDS.has(currentCol);
 
     modal.innerHTML = `
@@ -809,13 +846,13 @@ function openDropdownConfigModal(initialMeta, onApplied) {
         <div class="form-group">
           <label for="cfg-col-select">選擇欄位</label>
           <select id="cfg-col-select">
-            ${USER_COLUMNS.map((c) => `<option value="${c}" ${c === currentCol ? 'selected' : ''}>${c}（顯示：${esc(meta[c]?.label || c)}）</option>`).join('')}
+            ${USER_COLUMNS.map((c) => `<option value="${c}" ${c === currentCol ? 'selected' : ''}>${c}（顯示：${esc(meta[c]?.label || DEFAULT_FIELD_LABELS[c] || c)}）</option>`).join('')}
           </select>
         </div>
 
         <div class="form-group">
           <label for="cfg-col-label">欄位顯示名稱</label>
-          <input id="cfg-col-label" type="text" value="${esc(colMeta.label || currentCol)}" />
+          <input id="cfg-col-label" type="text" value="${esc(colMeta.label || DEFAULT_FIELD_LABELS[currentCol] || currentCol)}" />
         </div>
 
         <div class="form-group">
