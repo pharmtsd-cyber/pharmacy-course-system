@@ -160,11 +160,10 @@ async function fetchFieldMetaFromD1() {
 async function persistFieldMetaToD1(meta) {
   const normalized = normalizeFieldMetaObject(meta);
   saveLocalFieldMeta(normalized);
-  const res = await apiFetch('/api/admin/user-field-meta', {
+  return await apiFetch('/api/admin/user-field-meta', {
     method: 'POST',
     body: JSON.stringify({ fields: normalized })
   });
-  return res;
 }
 
 function esc(str) {
@@ -221,7 +220,7 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
   const checkedRowIndices = new Set();
   const dirtyCells = new Set();
   const invalidCells = new Set();
-  const dropdownFilters = {};
+  const selectedFilterSets = {}; // { [col]: Set<string> }
   let keywordFilter = '';
   let batchTargetCol = '';
   let batchFillValue = '';
@@ -240,11 +239,18 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
 
   function syncDropdownFiltersWithMeta() {
     const ddCols = new Set(getDropdownColumns());
-    Object.keys(dropdownFilters).forEach((col) => {
-      if (!ddCols.has(col)) delete dropdownFilters[col];
+    Object.keys(selectedFilterSets).forEach((col) => {
+      if (!ddCols.has(col)) delete selectedFilterSets[col];
     });
     ddCols.forEach((col) => {
-      if (!(col in dropdownFilters)) dropdownFilters[col] = '';
+      if (!(col in selectedFilterSets)) {
+        selectedFilterSets[col] = new Set();
+      } else {
+        const validOpts = new Set((fieldMeta[col]?.options || []).map(String));
+        for (const v of [...selectedFilterSets[col]]) {
+          if (!validOpts.has(v)) selectedFilterSets[col].delete(v);
+        }
+      }
     });
     const editableCols = USER_COLUMNS.filter(
       (c) => !READONLY_SYSTEM_FIELDS.has(c) && !LOCKED_AFTER_CREATE_FIELDS.has(c)
@@ -288,6 +294,11 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
     });
   }
 
+  function hasAnyActiveFilter() {
+    if (keywordFilter.trim() !== '') return true;
+    return Object.values(selectedFilterSets).some((set) => set && set.size > 0);
+  }
+
   function getFilteredRowEntries() {
     const kw = keywordFilter.trim().toLowerCase();
     const ddCols = getDropdownColumns();
@@ -296,9 +307,11 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
       .map((row, rIdx) => ({ row, rIdx }))
       .filter(({ row }) => {
         for (const col of ddCols) {
-          const filterVal = dropdownFilters[col];
-          if (filterVal && String(row[col] ?? '') !== filterVal) {
-            return false;
+          const pickedSet = selectedFilterSets[col];
+          if (pickedSet && pickedSet.size > 0) {
+            if (!pickedSet.has(String(row[col] ?? ''))) {
+              return false;
+            }
           }
         }
         if (kw) {
@@ -311,6 +324,12 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
 
   function countOptionAcrossAllUsers(col, optVal) {
     return rows.reduce((cnt, r) => (String(r[col] ?? '') === String(optVal) ? cnt + 1 : cnt), 0);
+  }
+
+  function calcSelectedSumForColumn(col) {
+    const pickedSet = selectedFilterSets[col];
+    if (!pickedSet || pickedSet.size === 0) return 0;
+    return [...pickedSet].reduce((sum, val) => sum + countOptionAcrossAllUsers(col, val), 0);
   }
 
   function toggleRowSelection(rIdx) {
@@ -637,90 +656,88 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
     }
 
     return `
-      <div style="background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:10px 12px; display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-        <span style="font-size:0.84rem; font-weight:700;">批次改值（已勾選 ${checkedRowIndices.size} 列）：</span>
-        <select id="bulk-col-select" style="width:auto; min-width:150px;">${colOpts}</select>
+      <div style="background:var(--surface-2, #f8fafc); border:1px solid var(--border, #e2e8f0); border-radius:8px; padding:8px 12px; display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <span style="font-size:0.82rem; font-weight:700; color:var(--text, #1e293b);">批次改值（已勾選 ${checkedRowIndices.size} 列）：</span>
+        <select id="bulk-col-select" style="width:auto; min-width:155px; padding:5px 8px; font-size:0.83rem;">${colOpts}</select>
         ${valueInputHtml}
         <button type="button" id="btn-apply-bulk" class="btn btn-sm">套用至勾選列</button>
       </div>
     `;
   }
 
-  function renderDynamicDropdownFilters() {
+  function renderTagFiltersAndStats(filteredCount) {
     const ddCols = getDropdownColumns();
 
-    const filterItems = ddCols.map((col) => {
+    const fieldCards = ddCols.map((col) => {
       const label = esc(fieldMeta[col]?.label || col);
-      const currentVal = dropdownFilters[col] || '';
-      const opts = fieldMeta[col].options || [];
-      return `
-        <div style="display:flex; align-items:center; gap:6px;">
-          <span style="font-size:0.82rem; font-weight:600; color:var(--muted);">${label}：</span>
-          <select class="dd-filter-select" data-col="${col}" style="width:auto; min-width:148px; padding:5px 8px; font-size:0.84rem; border-radius:8px; border:1px solid var(--border); background:#fff;">
-            <option value="">全部（${rows.length}）</option>
-            ${opts.map((o) => {
-              const cnt = countOptionAcrossAllUsers(col, o);
-              return `<option value="${esc(o)}" ${o === currentVal ? 'selected' : ''}>${esc(o)}（${cnt}）</option>`;
-            }).join('')}
-          </select>
-        </div>
-      `;
-    });
-
-    const statCards = ddCols.map((col) => {
-      const label = esc(fieldMeta[col]?.label || col);
-      const activeVal = dropdownFilters[col] || '';
+      const pickedSet = selectedFilterSets[col] || new Set();
+      const hasPicked = pickedSet.size > 0;
+      const sumCnt = calcSelectedSumForColumn(col);
       const opts = fieldMeta[col].options || [];
 
       const chipsHtml = opts.map((o) => {
-        const cnt = countOptionAcrossAllUsers(col, o);
-        const isSelected = activeVal === String(o);
+        const strOpt = String(o);
+        const cnt = countOptionAcrossAllUsers(col, strOpt);
+        const isSelected = pickedSet.has(strOpt);
         const isZero = cnt === 0;
-        const chipBg = isSelected ? '#0284c7' : (isZero ? '#f8fafc' : '#ffffff');
-        const chipColor = isSelected ? '#ffffff' : (isZero ? '#94a3b8' : '#1e293b');
-        const chipBorder = isSelected ? '#0284c7' : '#cbd5e1';
-        const badgeBg = isSelected ? 'rgba(255,255,255,0.22)' : '#f1f5f9';
+
+        const chipBg = isSelected ? 'var(--primary, #0284c7)' : (isZero ? '#f8fafc' : '#ffffff');
+        const chipColor = isSelected ? '#ffffff' : (isZero ? '#94a3b8' : 'var(--text, #1e293b)');
+        const chipBorder = isSelected ? 'var(--primary, #0284c7)' : 'var(--border, #cbd5e1)';
+        const badgeBg = isSelected ? 'rgba(255,255,255,0.24)' : '#f1f5f9';
 
         return `
           <button
             type="button"
             class="stat-opt-chip"
             data-col="${col}"
-            data-val="${esc(o)}"
-            title="點擊篩選「${label} = ${esc(o)}」"
-            style="display:inline-flex; align-items:center; gap:5px; padding:3px 8px; border-radius:999px; border:1px solid ${chipBorder}; background:${chipBg}; color:${chipColor}; font-size:0.78rem; line-height:1.35; cursor:pointer; transition:all .15s ease;"
+            data-val="${esc(strOpt)}"
+            aria-pressed="${isSelected ? 'true' : 'false'}"
+            style="display:inline-flex; align-items:center; gap:5px; padding:3px 8px; border-radius:999px; border:1px solid ${chipBorder}; background:${chipBg}; color:${chipColor}; font-size:0.77rem; line-height:1.3; cursor:pointer;"
           >
-            <span>${esc(o)}</span>
-            <span style="background:${badgeBg}; padding:1px 6px; border-radius:999px; font-weight:700; font-size:0.74rem;">${cnt}</span>
+            <span>${esc(strOpt)}</span>
+            <span style="background:${badgeBg}; padding:0 6px; border-radius:999px; font-weight:700; font-size:0.73rem;">${cnt}</span>
           </button>
         `;
       }).join('');
 
+      const sumBadge = hasPicked
+        ? `<span style="background:#e0f2fe; color:var(--primary-dark, #0369a1); border-radius:999px; padding:1px 8px; font-size:0.74rem; font-weight:700;">已選 ${pickedSet.size} 項・合計 ${sumCnt} 人</span>`
+        : '';
+
       return `
-        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:7px 10px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          <span style="font-size:0.8rem; font-weight:700; color:#334155; white-space:nowrap;">${label}</span>
+        <div style="background:var(--surface-2, #f8fafc); border:1px solid var(--border, #e2e8f0); border-radius:8px; padding:7px 10px; display:flex; flex-direction:column; gap:5px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;">
+            <span style="font-size:0.8rem; font-weight:700; color:var(--text, #334155);">${label}</span>
+            ${sumBadge}
+          </div>
           <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
-            ${chipsHtml || '<span style="font-size:0.78rem; color:#94a3b8;">無選項</span>'}
+            ${chipsHtml || '<span style="font-size:0.76rem; color:var(--muted, #94a3b8);">無選項</span>'}
           </div>
         </div>
       `;
     });
 
     return `
-      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:stretch; margin-bottom:10px;">
-        <div style="background:linear-gradient(135deg,#0284c7,#0369a1); color:#ffffff; border-radius:10px; padding:8px 14px; display:flex; flex-direction:column; justify-content:center; min-width:118px; box-shadow:0 1px 2px rgba(2,132,199,0.2);">
-          <span style="font-size:0.74rem; opacity:0.9;">全部員工數</span>
-          <span style="font-size:1.15rem; font-weight:800; letter-spacing:0.5px;">${rows.length} <small style="font-size:0.78rem; font-weight:600;">人</small></span>
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:8px; padding:6px 10px; background:var(--surface-2, #f8fafc); border:1px solid var(--border, #e2e8f0); border-radius:8px;">
+        <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap; font-size:0.83rem;">
+          <span>全部員工數：<strong style="color:var(--primary, #0284c7);">${rows.length}</strong> 人</span>
+          <span style="color:var(--muted, #64748b);">篩選結果：<strong>${filteredCount}</strong> 人</span>
         </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap; flex:1; align-items:center;">
-          ${statCards.join('')}
+        <div style="display:flex; align-items:center; gap:8px; flex:1; max-width:460px; min-width:240px;">
+          <input
+            type="text"
+            id="user-kw-filter"
+            value="${esc(keywordFilter)}"
+            placeholder="模糊搜尋（員編、姓名、單位、身分...）"
+            style="flex:1; min-width:170px; padding:5px 10px; font-size:0.83rem; border-radius:6px; border:1px solid var(--border);"
+          />
+          <button type="button" id="btn-clear-filters" class="btn btn-sm btn-secondary" ${hasAnyActiveFilter() ? '' : 'disabled'}>清除篩選</button>
         </div>
       </div>
 
-      <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:10px; padding-top:2px;">
-        <input type="text" id="user-kw-filter" value="${esc(keywordFilter)}" placeholder="模糊搜尋（員編、姓名、單位、身分...）" style="width:auto; min-width:220px; padding:5px 10px; font-size:0.84rem; border-radius:8px; border:1px solid var(--border);" />
-        ${filterItems.join('')}
-        <button type="button" id="btn-clear-filters" class="btn btn-sm btn-secondary">清除篩選</button>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:8px; margin-bottom:8px;">
+        ${fieldCards.join('')}
       </div>
     `;
   }
@@ -732,10 +749,10 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
     const allFilteredChecked = filtered.length > 0 && filtered.every(({ rIdx }) => checkedRowIndices.has(rIdx));
 
     container.innerHTML = `
-      <div style="display:flex; flex-direction:column; gap:12px;">
-        <section class="card" style="position:sticky; top:0; z-index:10; margin:0;">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px; flex-wrap:wrap;">
-            <h2 style="margin:0;">員工清單維護</h2>
+      <div style="display:flex; flex-direction:column; gap:10px;">
+        <section class="card" style="position:sticky; top:0; z-index:10; margin:0; padding:12px 14px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:8px; flex-wrap:wrap;">
+            <h2 style="margin:0; font-size:1.15rem;">員工清單維護</h2>
             ${allowEdit ? `
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
                 <button type="button" id="btn-open-new-modal" class="btn btn-sm">＋ 新增</button>
@@ -745,26 +762,26 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
             ` : ''}
           </div>
 
-          ${noticeText ? `<div class="msg err" style="margin-bottom:10px;">${esc(noticeText)}</div>` : ''}
-          ${renderDynamicDropdownFilters()}
+          ${noticeText ? `<div class="msg err" style="margin-bottom:8px;">${esc(noticeText)}</div>` : ''}
+          ${renderTagFiltersAndStats(filtered.length)}
           ${allowEdit ? renderBatchSetterControl() : ''}
         </section>
 
-        <section class="card" style="margin:0; padding:12px;">
+        <section class="card" style="margin:0; padding:10px 12px;">
           <div class="table-scroll" style="max-height:62vh; overflow:auto;">
             <table style="border-collapse:separate; border-spacing:0;">
               <thead>
                 <tr>
                   ${allowEdit ? `
-                    <th style="position:sticky; top:0; z-index:2; background:#f8fafc;">
+                    <th style="position:sticky; top:0; z-index:2; background:var(--surface-2, #f8fafc);">
                       <label style="display:inline-flex; align-items:center; gap:4px; margin:0; cursor:pointer;">
                         <input type="checkbox" id="chk-select-all" ${allFilteredChecked ? 'checked' : ''} style="width:auto;" />
                         <span>全選</span>
                       </label>
                     </th>
                   ` : ''}
-                  ${USER_COLUMNS.map((col) => `<th style="position:sticky; top:0; z-index:2; background:#f8fafc;">${esc(fieldMeta[col]?.label || col)}</th>`).join('')}
-                  ${allowEdit ? '<th style="position:sticky; top:0; z-index:2; background:#f8fafc;">操作</th>' : ''}
+                  ${USER_COLUMNS.map((col) => `<th style="position:sticky; top:0; z-index:2; background:var(--surface-2, #f8fafc);">${esc(fieldMeta[col]?.label || col)}</th>`).join('')}
+                  ${allowEdit ? '<th style="position:sticky; top:0; z-index:2; background:var(--surface-2, #f8fafc);">操作</th>' : ''}
                 </tr>
               </thead>
               <tbody>
@@ -813,16 +830,25 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
       draw();
     });
 
-    container.querySelectorAll('.dd-filter-select').forEach((sel) => {
-      sel.addEventListener('change', () => {
-        dropdownFilters[sel.dataset.col] = sel.value;
+    container.querySelectorAll('.stat-opt-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const col = chip.dataset.col;
+        const val = String(chip.dataset.val ?? '');
+        if (!selectedFilterSets[col]) selectedFilterSets[col] = new Set();
+        if (selectedFilterSets[col].has(val)) {
+          selectedFilterSets[col].delete(val);
+        } else {
+          selectedFilterSets[col].add(val);
+        }
         draw();
       });
     });
 
     document.getElementById('btn-clear-filters')?.addEventListener('click', () => {
       keywordFilter = '';
-      Object.keys(dropdownFilters).forEach((k) => { dropdownFilters[k] = ''; });
+      Object.keys(selectedFilterSets).forEach((k) => {
+        selectedFilterSets[k]?.clear();
+      });
       draw();
     });
 
@@ -905,15 +931,6 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
           body: JSON.stringify({ user_id: uid })
         });
         alert(r.ok ? `已將 ${uid} 密碼重設為預設值` : (r.data?.error || '重設失敗'));
-      });
-    });
-
-    container.querySelectorAll('.stat-opt-chip').forEach((chip) => {
-      chip.addEventListener('click', () => {
-        const col = chip.dataset.col;
-        const val = chip.dataset.val ?? '';
-        dropdownFilters[col] = dropdownFilters[col] === val ? '' : val;
-        draw();
       });
     });
   }
