@@ -33,14 +33,58 @@ const LOCKED_AFTER_CREATE_FIELDS = new Set(['user_id', 'email']);
 const READONLY_SYSTEM_FIELDS = new Set(['last_seen_in_group', 'last_sync_at', 'updated_at']);
 const STORAGE_KEY_FIELD_META = 'femh_user_sheet_field_meta_v1';
 
+// 集中管理預設值，方便日後維護與回顧
+const USER_DEFAULTS = {
+  status: '在職',
+  department: '藥學部',
+  prof_level: 'P0',
+  info_level: 'C',
+  mgmt_role: '一般藥師',
+  student_role: '不適用',
+  teacher_role: '非教師',
+  is_admin: '否',
+  joinDateUseTodayOnCreate: true,
+  defaultPasswordEqualsUserId: true
+};
+
+function getTodayDateString() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Taipei',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(new Date());
+  const y = parts.find((p) => p.type === 'year')?.value || '2026';
+  const m = parts.find((p) => p.type === 'month')?.value || '01';
+  const d = parts.find((p) => p.type === 'day')?.value || '01';
+  return `${y}-${m}-${d}`;
+}
+
+function getNowDateTimeString() {
+  const now = new Date();
+  const datePart = getTodayDateString();
+  const timePart = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Taipei',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false
+  }).format(now);
+  return `${datePart} ${timePart}`;
+}
+
+function normalizeDateInputValue(val) {
+  const s = String(val ?? '').trim();
+  if (!s) return '';
+  const match = s.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})/);
+  if (!match) return '';
+  return `${match[1]}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}`;
+}
+
 function defaultFieldMeta() {
   const meta = {};
   for (const col of USER_COLUMNS) {
-    meta[col] = {
-      label: col,
-      useDropdown: false,
-      options: []
-    };
+    meta[col] = { label: col, useDropdown: false, options: [] };
   }
   return meta;
 }
@@ -110,7 +154,7 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
   let activeRowIdx = null;
   const dirtyCells = new Set();
   const invalidCells = new Set();
-  const dropdownFilters = {}; // { [col]: selectedFilterValue }
+  const dropdownFilters = {};
   let keywordFilter = '';
   let batchTargetCol = '';
   let batchFillValue = '';
@@ -136,7 +180,9 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
       if (!(col in dropdownFilters)) dropdownFilters[col] = '';
     });
     if (!batchTargetCol || !ddCols.has(batchTargetCol)) {
-      const editableCols = USER_COLUMNS.filter((c) => !READONLY_SYSTEM_FIELDS.has(c) && !LOCKED_AFTER_CREATE_FIELDS.has(c));
+      const editableCols = USER_COLUMNS.filter(
+        (c) => !READONLY_SYSTEM_FIELDS.has(c) && !LOCKED_AFTER_CREATE_FIELDS.has(c)
+      );
       batchTargetCol = editableCols[0] || 'status';
     }
   }
@@ -223,7 +269,9 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
 
     noticeText = invalidCells.size > 0
       ? '警示：有欄位的值不在下拉式選單選項內（紅框標示），請修改至符合選項後再存檔'
-      : (changedCount > 0 ? `已將 ${changedCount} 筆的 ${fieldMeta[batchTargetCol]?.label || batchTargetCol} 更新為「${val || '（空白）'}」（黃底標示，按存檔後寫入）` : '');
+      : (changedCount > 0
+        ? `已將 ${changedCount} 筆的 ${fieldMeta[batchTargetCol]?.label || batchTargetCol} 更新為「${val || '（空白）'}」（黃底標示，按存檔後寫入）`
+        : '');
 
     draw();
   }
@@ -264,22 +312,24 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
     try {
       for (const r of targets) {
         const uid = String(r.user_id).trim().toUpperCase();
+        const isNewItem = Boolean(r._isNew && !persistedIds.has(uid));
         const body = {
-          is_new: Boolean(r._isNew && !persistedIds.has(uid)),
+          is_new: isNewItem,
           user_id: uid,
           name: String(r.name || '').trim(),
-          email: String(r.email || '').trim(),
-          status: String(r.status || '').trim(),
-          department: String(r.department || '').trim(),
-          prof_level: String(r.prof_level || '').trim(),
-          info_level: String(r.info_level || '').trim(),
-          mgmt_role: String(r.mgmt_role || '').trim(),
-          student_role: String(r.student_role || '').trim(),
-          teacher_role: String(r.teacher_role || '').trim(),
-          is_admin: String(r.is_admin || '否').trim(),
-          join_date: String(r.join_date || '').trim(),
-          leave_date: String(r.leave_date || '').trim(),
-          password: uid
+          email: isNewItem ? '' : String(r.email || '').trim(),
+          status: String(r.status || USER_DEFAULTS.status).trim(),
+          department: String(r.department || USER_DEFAULTS.department).trim(),
+          prof_level: String(r.prof_level || USER_DEFAULTS.prof_level).trim(),
+          info_level: String(r.info_level || USER_DEFAULTS.info_level).trim(),
+          mgmt_role: String(r.mgmt_role || USER_DEFAULTS.mgmt_role).trim(),
+          student_role: String(r.student_role || USER_DEFAULTS.student_role).trim(),
+          teacher_role: String(r.teacher_role || USER_DEFAULTS.teacher_role).trim(),
+          is_admin: String(r.is_admin || USER_DEFAULTS.is_admin).trim(),
+          join_date: normalizeDateInputValue(r.join_date) || (isNewItem && USER_DEFAULTS.joinDateUseTodayOnCreate ? getTodayDateString() : ''),
+          leave_date: isNewItem ? '' : normalizeDateInputValue(r.leave_date),
+          updated_at: getNowDateTimeString(),
+          password: USER_DEFAULTS.defaultPasswordEqualsUserId ? uid : uid
         };
 
         const resp = await apiFetch('/api/admin/users/save', {
@@ -306,224 +356,188 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
     }
   }
 
-function getTodayDateString() {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Taipei',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit'
-  }).formatToParts(new Date());
-  const y = parts.find((p) => p.type === 'year')?.value || '2026';
-  const m = parts.find((p) => p.type === 'month')?.value || '01';
-  const d = parts.find((p) => p.type === 'day')?.value || '01';
-  return `${y}-${m}-${d}`;
-}
+  function openRowEditModal(existingRowIdx = null) {
+    document.getElementById('user-row-modal')?.remove();
+    const isNew = existingRowIdx === null || existingRowIdx === undefined;
+    const baseRow = isNew ? {} : { ...rows[existingRowIdx] };
+    const isExistingLockedIdEmail = !isNew && String(baseRow.user_id || '').trim() !== '';
 
-function getNowDateTimeString() {
-  const now = new Date();
-  const datePart = getTodayDateString();
-  const timePart = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Taipei',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false
-  }).format(now);
-  return `${datePart} ${timePart}`;
-}
+    const newVisibleCols = [
+      'user_id',
+      'name',
+      'status',
+      'join_date',
+      'info_level',
+      'mgmt_role',
+      'student_role',
+      'teacher_role',
+      'is_admin',
+      'department',
+      'prof_level'
+    ];
 
-function normalizeDateInputValue(val) {
-  const s = String(val ?? '').trim();
-  if (!s) return '';
-  const match = s.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})/);
-  if (!match) return '';
-  return `${match[1]}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}`;
-}
+    const editVisibleCols = USER_COLUMNS.filter((col) => col !== 'password');
+    const colsToRender = isNew ? newVisibleCols : editVisibleCols;
 
-function openRowEditModal(existingRowIdx = null) {
-  document.getElementById('user-row-modal')?.remove();
-  const isNew = existingRowIdx === null || existingRowIdx === undefined;
-  const baseRow = isNew ? {} : { ...rows[existingRowIdx] };
-  const isExistingLockedIdEmail = !isNew && String(baseRow.user_id || '').trim() !== '';
+    const modal = document.createElement('div');
+    modal.id = 'user-row-modal';
+    modal.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:1000; display:flex; align-items:center; justify-content:center; padding:14px;';
+    document.body.appendChild(modal);
 
-  const newVisibleCols = [
-    'user_id',
-    'name',
-    'status',
-    'join_date',
-    'info_level',
-    'mgmt_role',
-    'student_role',
-    'teacher_role',
-    'is_admin',
-    'department',
-    'prof_level'
-  ];
+    const renderFieldInput = (col) => {
+      const label = esc(fieldMeta[col]?.label || col);
+      let val = String(baseRow[col] ?? '');
 
-  const editVisibleCols = USER_COLUMNS.filter((col) => col !== 'password');
-  const colsToRender = isNew ? newVisibleCols : editVisibleCols;
+      if (isNew) {
+        if (col === 'join_date' && USER_DEFAULTS.joinDateUseTodayOnCreate) val = getTodayDateString();
+        else if (col in USER_DEFAULTS && !val) val = USER_DEFAULTS[col];
+        if (col === 'prof_level') val = USER_DEFAULTS.prof_level;
+      }
 
-  const modal = document.createElement('div');
-  modal.id = 'user-row-modal';
-  modal.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:1000; display:flex; align-items:center; justify-content:center; padding:14px;';
-  document.body.appendChild(modal);
+      const locked = READONLY_SYSTEM_FIELDS.has(col) || (LOCKED_AFTER_CREATE_FIELDS.has(col) && isExistingLockedIdEmail);
 
-  const renderFieldInput = (col) => {
-    const label = esc(fieldMeta[col]?.label || col);
-    let val = String(baseRow[col] ?? '');
+      if (locked) {
+        return `
+          <div class="form-group">
+            <label>${label}</label>
+            <input type="text" id="rmf-${col}" value="${esc(val)}" readonly style="background:#f8fafc; color:var(--muted);" />
+          </div>
+        `;
+      }
 
-    if (isNew) {
-      if (col === 'join_date') val = getTodayDateString();
-      if (col === 'prof_level') val = 'P0';
-      if (col === 'status' && !val) val = '在職';
-      if (col === 'department' && !val) val = '藥學部';
-      if (col === 'is_admin' && !val) val = '否';
-    }
+      if (col === 'join_date' || col === 'leave_date') {
+        const dateVal = normalizeDateInputValue(val);
+        return `
+          <div class="form-group">
+            <label>${label}</label>
+            <input type="date" id="rmf-${col}" value="${esc(dateVal)}" />
+          </div>
+        `;
+      }
 
-    const locked = READONLY_SYSTEM_FIELDS.has(col) || (LOCKED_AFTER_CREATE_FIELDS.has(col) && isExistingLockedIdEmail);
+      if (col === 'is_admin') {
+        return `
+          <div class="form-group">
+            <label>${label}</label>
+            <select id="rmf-${col}">
+              <option value="否" ${val === '是' ? '' : 'selected'}>否</option>
+              <option value="是" ${val === '是' ? 'selected' : ''}>是</option>
+            </select>
+          </div>
+        `;
+      }
 
-    if (locked) {
+      if (hasDropdown(col)) {
+        const opts = fieldMeta[col].options;
+        const inOpts = opts.includes(val);
+        return `
+          <div class="form-group">
+            <label>${label}</label>
+            <select id="rmf-${col}">
+              <option value="">-- 請選擇 --</option>
+              ${!inOpts && val !== '' ? `<option value="${esc(val)}" selected>${esc(val)}（目前值不在選項內）</option>` : ''}
+              ${opts.map((o) => `<option value="${esc(o)}" ${o === val ? 'selected' : ''}>${esc(o)}</option>`).join('')}
+            </select>
+          </div>
+        `;
+      }
+
       return `
         <div class="form-group">
-          <label>${label}</label>
-          <input type="text" id="rmf-${col}" value="${esc(val)}" readonly style="background:#f8fafc; color:var(--muted);" />
+          <label>${label}${col === 'user_id' || col === 'name' ? ' *' : ''}</label>
+          <input type="text" id="rmf-${col}" value="${esc(val)}" ${col === 'user_id' || col === 'name' ? 'required' : ''} />
         </div>
       `;
-    }
-
-    if (col === 'join_date' || col === 'leave_date') {
-      const dateVal = normalizeDateInputValue(val);
-      return `
-        <div class="form-group">
-          <label>${label}</label>
-          <input type="date" id="rmf-${col}" value="${esc(dateVal)}" />
-        </div>
-      `;
-    }
-
-    if (col === 'is_admin') {
-      return `
-        <div class="form-group">
-          <label>${label}</label>
-          <select id="rmf-${col}">
-            <option value="否" ${val === '是' ? '' : 'selected'}>否</option>
-            <option value="是" ${val === '是' ? 'selected' : ''}>是</option>
-          </select>
-        </div>
-      `;
-    }
-
-    if (hasDropdown(col)) {
-      const opts = fieldMeta[col].options;
-      const inOpts = opts.includes(val);
-      return `
-        <div class="form-group">
-          <label>${label}</label>
-          <select id="rmf-${col}">
-            <option value="">-- 請選擇 --</option>
-            ${!inOpts && val !== '' ? `<option value="${esc(val)}" selected>${esc(val)}（目前值不在選項內）</option>` : ''}
-            ${opts.map((o) => `<option value="${esc(o)}" ${o === val ? 'selected' : ''}>${esc(o)}</option>`).join('')}
-          </select>
-        </div>
-      `;
-    }
-
-    return `
-      <div class="form-group">
-        <label>${label}${col === 'user_id' || col === 'name' ? ' *' : ''}</label>
-        <input type="text" id="rmf-${col}" value="${esc(val)}" ${col === 'user_id' || col === 'name' ? 'required' : ''} />
-      </div>
-    `;
-  };
-
-  modal.innerHTML = `
-    <div class="card" style="max-width:740px; width:100%; max-height:90vh; overflow-y:auto; margin:0;">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
-        <h3 style="margin:0;">${isNew ? '新增人員' : `編輯人員（${esc(baseRow.user_id || '')}）`}</h3>
-        <button type="button" id="rm-close-x" class="btn btn-sm btn-secondary">關閉</button>
-      </div>
-
-      <form id="rm-form" class="grid-2">
-        ${colsToRender.map((col) => renderFieldInput(col)).join('')}
-        <div class="form-group" style="grid-column:1 / -1; display:flex; gap:8px; justify-content:flex-end; align-items:center;">
-          <span id="rm-msg" class="msg" style="margin:0;"></span>
-          <button type="button" id="rm-cancel-btn" class="btn btn-sm btn-secondary">取消</button>
-          <button type="submit" class="btn btn-sm btn-success">儲存</button>
-        </div>
-      </form>
-    </div>
-  `;
-
-  const closeModal = () => modal.remove();
-  modal.querySelector('#rm-close-x').addEventListener('click', closeModal);
-  modal.querySelector('#rm-cancel-btn').addEventListener('click', closeModal);
-
-  modal.querySelector('#rm-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const uid = String(modal.querySelector('#rmf-user_id')?.value || '').trim().toUpperCase();
-    const name = String(modal.querySelector('#rmf-name')?.value || '').trim();
-    const msgEl = modal.querySelector('#rm-msg');
-    if (!uid || !name) {
-      msgEl.className = 'msg err';
-      msgEl.textContent = 'user_id 與 name 為必填';
-      return;
-    }
-
-    const nowStr = getNowDateTimeString();
-    const joinVal = isNew
-      ? (normalizeDateInputValue(modal.querySelector('#rmf-join_date')?.value) || getTodayDateString())
-      : normalizeDateInputValue(modal.querySelector('#rmf-join_date')?.value);
-
-    const leaveVal = isNew
-      ? ''
-      : normalizeDateInputValue(modal.querySelector('#rmf-leave_date')?.value);
-
-    const emailVal = isNew
-      ? ''
-      : String(modal.querySelector('#rmf-email')?.value || baseRow.email || '').trim();
-
-    const profVal = isNew
-      ? (String(modal.querySelector('#rmf-prof_level')?.value || '').trim() || 'P0')
-      : String(modal.querySelector('#rmf-prof_level')?.value || '').trim();
-
-    const payload = {
-      is_new: isNew,
-      user_id: uid,
-      name,
-      email: emailVal,
-      status: String(modal.querySelector('#rmf-status')?.value || '').trim(),
-      department: String(modal.querySelector('#rmf-department')?.value || '').trim(),
-      prof_level: profVal,
-      info_level: String(modal.querySelector('#rmf-info_level')?.value || '').trim(),
-      mgmt_role: String(modal.querySelector('#rmf-mgmt_role')?.value || '').trim(),
-      student_role: String(modal.querySelector('#rmf-student_role')?.value || '').trim(),
-      teacher_role: String(modal.querySelector('#rmf-teacher_role')?.value || '').trim(),
-      is_admin: String(modal.querySelector('#rmf-is_admin')?.value || '否').trim(),
-      join_date: joinVal,
-      leave_date: leaveVal,
-      last_seen_in_group: isNew ? '' : String(baseRow.last_seen_in_group || ''),
-      last_sync_at: isNew ? '' : String(baseRow.last_sync_at || ''),
-      updated_at: nowStr,
-      password: uid
     };
 
-    const resp = await apiFetch('/api/admin/users/save', {
-      method: 'POST',
-      body: JSON.stringify(payload)
+    modal.innerHTML = `
+      <div class="card" style="max-width:740px; width:100%; max-height:90vh; overflow-y:auto; margin:0;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
+          <h3 style="margin:0;">${isNew ? '新增人員' : `編輯人員（${esc(baseRow.user_id || '')}）`}</h3>
+          <button type="button" id="rm-close-x" class="btn btn-sm btn-secondary">關閉</button>
+        </div>
+
+        <form id="rm-form" class="grid-2">
+          ${colsToRender.map((col) => renderFieldInput(col)).join('')}
+          <div class="form-group" style="grid-column:1 / -1; display:flex; gap:8px; justify-content:flex-end; align-items:center;">
+            <span id="rm-msg" class="msg" style="margin:0;"></span>
+            <button type="button" id="rm-cancel-btn" class="btn btn-sm btn-secondary">取消</button>
+            <button type="submit" class="btn btn-sm btn-success">儲存</button>
+          </div>
+        </form>
+      </div>
+    `;
+
+    const closeModal = () => modal.remove();
+    modal.querySelector('#rm-close-x').addEventListener('click', closeModal);
+    modal.querySelector('#rm-cancel-btn').addEventListener('click', closeModal);
+
+    modal.querySelector('#rm-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const uid = String(modal.querySelector('#rmf-user_id')?.value || '').trim().toUpperCase();
+      const name = String(modal.querySelector('#rmf-name')?.value || '').trim();
+      const msgEl = modal.querySelector('#rm-msg');
+      if (!uid || !name) {
+        msgEl.className = 'msg err';
+        msgEl.textContent = 'user_id 與 name 為必填';
+        return;
+      }
+
+      const nowStr = getNowDateTimeString();
+      const joinVal = isNew
+        ? (normalizeDateInputValue(modal.querySelector('#rmf-join_date')?.value) || (USER_DEFAULTS.joinDateUseTodayOnCreate ? getTodayDateString() : ''))
+        : normalizeDateInputValue(modal.querySelector('#rmf-join_date')?.value);
+
+      const leaveVal = isNew
+        ? ''
+        : normalizeDateInputValue(modal.querySelector('#rmf-leave_date')?.value);
+
+      const emailVal = isNew
+        ? ''
+        : String(modal.querySelector('#rmf-email')?.value || baseRow.email || '').trim();
+
+      const profVal = isNew
+        ? (String(modal.querySelector('#rmf-prof_level')?.value || '').trim() || USER_DEFAULTS.prof_level)
+        : String(modal.querySelector('#rmf-prof_level')?.value || '').trim();
+
+      const payload = {
+        is_new: isNew,
+        user_id: uid,
+        name,
+        email: emailVal,
+        status: String(modal.querySelector('#rmf-status')?.value || USER_DEFAULTS.status).trim(),
+        department: String(modal.querySelector('#rmf-department')?.value || USER_DEFAULTS.department).trim(),
+        prof_level: profVal,
+        info_level: String(modal.querySelector('#rmf-info_level')?.value || USER_DEFAULTS.info_level).trim(),
+        mgmt_role: String(modal.querySelector('#rmf-mgmt_role')?.value || USER_DEFAULTS.mgmt_role).trim(),
+        student_role: String(modal.querySelector('#rmf-student_role')?.value || USER_DEFAULTS.student_role).trim(),
+        teacher_role: String(modal.querySelector('#rmf-teacher_role')?.value || USER_DEFAULTS.teacher_role).trim(),
+        is_admin: String(modal.querySelector('#rmf-is_admin')?.value || USER_DEFAULTS.is_admin).trim(),
+        join_date: joinVal,
+        leave_date: leaveVal,
+        last_seen_in_group: isNew ? '' : String(baseRow.last_seen_in_group || ''),
+        last_sync_at: isNew ? '' : String(baseRow.last_sync_at || ''),
+        updated_at: nowStr,
+        password: USER_DEFAULTS.defaultPasswordEqualsUserId ? uid : uid
+      };
+
+      const resp = await apiFetch('/api/admin/users/save', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+
+      if (!resp.ok) {
+        msgEl.className = 'msg err';
+        msgEl.textContent = resp.data?.error || '儲存失敗';
+        return;
+      }
+
+      persistedIds.add(uid);
+      closeModal();
+      alert('已儲存人員資料');
+      if (typeof refreshAll === 'function') await refreshAll();
     });
-
-    if (!resp.ok) {
-      msgEl.className = 'msg err';
-      msgEl.textContent = resp.data?.error || '儲存失敗';
-      return;
-    }
-
-    persistedIds.add(uid);
-    closeModal();
-    alert('已儲存人員資料');
-    if (typeof refreshAll === 'function') await refreshAll();
-  });
-}
+  }
 
   function renderBatchSetterControl() {
     const editableCols = USER_COLUMNS.filter(
@@ -662,7 +676,6 @@ function openRowEditModal(existingRowIdx = null) {
       </section>
     `;
 
-    // 篩選器事件
     document.getElementById('user-kw-filter')?.addEventListener('input', (e) => {
       keywordFilter = e.target.value;
       draw();
@@ -683,7 +696,6 @@ function openRowEditModal(existingRowIdx = null) {
 
     if (!allowEdit) return;
 
-    // 頂部按鈕
     document.getElementById('btn-open-new-modal')?.addEventListener('click', () => openRowEditModal(null));
     document.getElementById('btn-save-batch')?.addEventListener('click', saveBatch);
     document.getElementById('btn-open-dd-modal')?.addEventListener('click', () => {
@@ -699,7 +711,6 @@ function openRowEditModal(existingRowIdx = null) {
       });
     });
 
-    // 批次改值控制
     document.getElementById('bulk-col-select')?.addEventListener('change', (e) => {
       batchTargetCol = e.target.value;
       batchFillValue = '';
@@ -707,12 +718,8 @@ function openRowEditModal(existingRowIdx = null) {
     });
 
     const bulkValEl = document.getElementById('bulk-val-input');
-    bulkValEl?.addEventListener('change', (e) => {
-      batchFillValue = e.target.value;
-    });
-    bulkValEl?.addEventListener('input', (e) => {
-      batchFillValue = e.target.value;
-    });
+    bulkValEl?.addEventListener('change', (e) => { batchFillValue = e.target.value; });
+    bulkValEl?.addEventListener('input', (e) => { batchFillValue = e.target.value; });
 
     document.getElementById('btn-apply-bulk')?.addEventListener('click', () => {
       const currentInput = document.getElementById('bulk-val-input');
@@ -720,7 +727,6 @@ function openRowEditModal(existingRowIdx = null) {
       applyBulkValueToCheckedRows();
     });
 
-    // 勾選列與點選列底色
     container.querySelectorAll('.row-bulk-chk').forEach((chk) => {
       chk.addEventListener('click', (e) => e.stopPropagation());
       chk.addEventListener('change', () => {
@@ -739,7 +745,6 @@ function openRowEditModal(existingRowIdx = null) {
       });
     });
 
-    // 每列編輯與重置密碼
     container.querySelectorAll('.btn-edit-row').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
