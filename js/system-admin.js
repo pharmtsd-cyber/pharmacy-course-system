@@ -111,27 +111,60 @@ function defaultFieldMeta() {
   return meta;
 }
 
-function loadFieldMeta() {
+function normalizeFieldMetaObject(raw) {
   const base = defaultFieldMeta();
-  try {
-    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY_FIELD_META) || '{}');
-    for (const col of USER_COLUMNS) {
-      if (raw[col]) {
-        base[col] = {
-          label: String(raw[col].label || DEFAULT_FIELD_LABELS[col] || col).trim() || (DEFAULT_FIELD_LABELS[col] || col),
-          useDropdown: FORBIDDEN_DROPDOWN_FIELDS.has(col) ? false : Boolean(raw[col].useDropdown),
-          options: FORBIDDEN_DROPDOWN_FIELDS.has(col)
-            ? []
-            : (Array.isArray(raw[col].options) ? raw[col].options.map(String) : [])
-        };
-      }
+  if (!raw || typeof raw !== 'object') return base;
+  for (const col of USER_COLUMNS) {
+    if (raw[col]) {
+      const isForbidden = FORBIDDEN_DROPDOWN_FIELDS.has(col);
+      base[col] = {
+        label: String(raw[col].label || DEFAULT_FIELD_LABELS[col] || col).trim() || (DEFAULT_FIELD_LABELS[col] || col),
+        useDropdown: isForbidden ? false : Boolean(raw[col].useDropdown),
+        options: isForbidden
+          ? []
+          : (Array.isArray(raw[col].options) ? raw[col].options.map(String) : [])
+      };
     }
-  } catch {}
+  }
   return base;
 }
 
-function saveFieldMeta(meta) {
+function loadLocalFieldMeta() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY_FIELD_META) || 'null');
+    if (raw && typeof raw === 'object') {
+      return { hasLocal: true, meta: normalizeFieldMetaObject(raw) };
+    }
+  } catch {}
+  return { hasLocal: false, meta: defaultFieldMeta() };
+}
+
+function saveLocalFieldMeta(meta) {
   localStorage.setItem(STORAGE_KEY_FIELD_META, JSON.stringify(meta));
+}
+
+async function fetchFieldMetaFromD1() {
+  const res = await apiFetch('/api/admin/user-field-meta');
+  if (!res.ok || !res.data?.fields || typeof res.data.fields !== 'object') {
+    return { ok: false, hasDbRows: false, meta: defaultFieldMeta() };
+  }
+  const dbFields = res.data.fields;
+  const hasDbRows = Object.keys(dbFields).length > 0;
+  return {
+    ok: true,
+    hasDbRows,
+    meta: normalizeFieldMetaObject(dbFields)
+  };
+}
+
+async function persistFieldMetaToD1(meta) {
+  const normalized = normalizeFieldMetaObject(meta);
+  saveLocalFieldMeta(normalized);
+  const res = await apiFetch('/api/admin/user-field-meta', {
+    method: 'POST',
+    body: JSON.stringify({ fields: normalized })
+  });
+  return res;
 }
 
 function esc(str) {
@@ -147,8 +180,22 @@ function cellKey(rIdx, col) {
 }
 
 export async function renderUserListAdminPane(container, { canMaintain, user, realUser, refreshAll }) {
-  const res = await apiFetch('/api/admin/users');
-  const rawUsers = res.ok && Array.isArray(res.data?.users) ? res.data.users : [];
+  const [usersRes, dbMetaRes] = await Promise.all([
+    apiFetch('/api/admin/users'),
+    fetchFieldMetaFromD1()
+  ]);
+
+  const rawUsers = usersRes.ok && Array.isArray(usersRes.data?.users) ? usersRes.data.users : [];
+  const localInfo = loadLocalFieldMeta();
+
+  let fieldMeta = defaultFieldMeta();
+  if (dbMetaRes.ok && dbMetaRes.hasDbRows) {
+    fieldMeta = dbMetaRes.meta;
+    saveLocalFieldMeta(fieldMeta);
+  } else if (localInfo.hasLocal) {
+    fieldMeta = localInfo.meta;
+    await persistFieldMetaToD1(fieldMeta);
+  }
 
   const currentU = realUser || user || {};
   const allowEdit = Boolean(
@@ -171,7 +218,6 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
     rows.map((r) => String(r.user_id || '').trim().toUpperCase()).filter(Boolean)
   );
 
-  let fieldMeta = loadFieldMeta();
   const checkedRowIndices = new Set();
   let activeRowIdx = null;
   const dirtyCells = new Set();
@@ -351,7 +397,7 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
           join_date: normalizeDateInputValue(r.join_date) || (isNewItem && USER_DEFAULTS.joinDateUseTodayOnCreate ? getTodayDateString() : ''),
           leave_date: isNewItem ? '' : normalizeDateInputValue(r.leave_date),
           updated_at: getNowDateTimeString(),
-          password: uid
+          password: USER_DEFAULTS.defaultPasswordEqualsUserId ? uid : uid
         };
 
         const resp = await apiFetch('/api/admin/users/save', {
@@ -383,7 +429,6 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
     const isNew = existingRowIdx === null || existingRowIdx === undefined;
     const baseRow = isNew ? {} : { ...rows[existingRowIdx] };
 
-    // 新增：email、leave_date、last_seen_in_group、last_sync_at、updated_at、密碼不顯示；join_date 預設今天、prof_level 預設 P0
     const newEditableCols = [
       'user_id',
       'name',
@@ -398,7 +443,6 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
       'prof_level'
     ];
 
-    // 編輯：只顯示可編輯欄位，無法編輯的系統／鎖定欄位不出現
     const editEditableCols = USER_COLUMNS.filter(
       (col) => !READONLY_SYSTEM_FIELDS.has(col) && !LOCKED_AFTER_CREATE_FIELDS.has(col)
     );
@@ -616,7 +660,6 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
   }
 
   function draw() {
-    fieldMeta = loadFieldMeta();
     syncDropdownFiltersWithMeta();
     checkAllCells();
     const filtered = getFilteredRowEntries();
@@ -628,7 +671,7 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
           <div>
             <h2 style="margin:0;">員工清單維護</h2>
             <div style="font-size:0.8rem; color:var(--muted); margin-top:2px;">
-              點選列可標示底色並彈窗編輯；黃底為已修改；紅框為不在下拉選項內；員工編號與 FEMH_ID 建立後不可修改；不可刪除人員。
+              下拉設定已同步至 D1；點選列可標示底色並彈窗編輯；黃底為已修改；紅框為不在下拉選項內；員工編號與 FEMH_ID 建立後不可修改；不可刪除人員。
             </div>
           </div>
           ${allowEdit ? `
@@ -733,9 +776,12 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
     document.getElementById('btn-open-new-modal')?.addEventListener('click', () => openRowEditModal(null));
     document.getElementById('btn-save-batch')?.addEventListener('click', saveBatch);
     document.getElementById('btn-open-dd-modal')?.addEventListener('click', () => {
-      openDropdownConfigModal(fieldMeta, (nextMeta) => {
-        fieldMeta = nextMeta;
-        saveFieldMeta(fieldMeta);
+      openDropdownConfigModal(fieldMeta, async (nextMeta) => {
+        const saveRes = await persistFieldMetaToD1(nextMeta);
+        fieldMeta = normalizeFieldMetaObject(nextMeta);
+        if (!saveRes.ok) {
+          alert(`儲存至 D1 失敗：${saveRes.data?.error || '未知錯誤'}`);
+        }
         syncDropdownFiltersWithMeta();
         checkAllCells();
         noticeText = invalidCells.size > 0
@@ -808,7 +854,7 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
 
 function openDropdownConfigModal(initialMeta, onApplied) {
   document.getElementById('dropdown-config-modal')?.remove();
-  const meta = JSON.parse(JSON.stringify(initialMeta || defaultFieldMeta()));
+  const meta = normalizeFieldMetaObject(initialMeta);
   let currentCol = USER_COLUMNS.find((c) => !FORBIDDEN_DROPDOWN_FIELDS.has(c)) || 'status';
 
   const modal = document.createElement('div');
@@ -835,7 +881,7 @@ function openDropdownConfigModal(initialMeta, onApplied) {
     modal.innerHTML = `
       <div class="card" style="max-width:600px; width:100%; max-height:90vh; overflow-y:auto; margin:0;">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
-          <h3 style="margin:0;">下拉式清單維護（員工清單）</h3>
+          <h3 style="margin:0;">下拉式清單維護（員工清單・同步 D1）</h3>
           <button type="button" id="dd-close-x" class="btn btn-sm btn-secondary">關閉</button>
         </div>
 
@@ -888,7 +934,7 @@ function openDropdownConfigModal(initialMeta, onApplied) {
 
         <div style="margin-top:14px; display:flex; gap:8px; justify-content:flex-end;">
           <button type="button" id="dd-cancel-btn" class="btn btn-sm btn-secondary">取消</button>
-          <button type="button" id="dd-apply-btn" class="btn btn-sm btn-success">套用設定</button>
+          <button type="button" id="dd-apply-btn" class="btn btn-sm btn-success">套用並存至 D1</button>
         </div>
       </div>
     `;
@@ -946,10 +992,10 @@ function openDropdownConfigModal(initialMeta, onApplied) {
       });
     });
 
-    modal.querySelector('#dd-apply-btn').addEventListener('click', () => {
+    modal.querySelector('#dd-apply-btn').addEventListener('click', async () => {
       syncDraft();
-      if (typeof onApplied === 'function') onApplied(meta);
       close();
+      if (typeof onApplied === 'function') await onApplied(meta);
     });
   }
 
@@ -957,7 +1003,7 @@ function openDropdownConfigModal(initialMeta, onApplied) {
 }
 
 export async function renderSystemAdminPage(adminContainer, { payload, closeAdmin }) {
-  const initialMeta = payload?.fieldMeta ? JSON.parse(JSON.stringify(payload.fieldMeta)) : loadFieldMeta();
+  const initialMeta = normalizeFieldMetaObject(payload?.fieldMeta);
   adminContainer.innerHTML = `
     <section class="card">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
@@ -965,15 +1011,15 @@ export async function renderSystemAdminPage(adminContainer, { payload, closeAdmi
         <button type="button" id="adm-close-panel" class="btn btn-sm btn-secondary">關閉</button>
       </div>
       <p style="color:var(--muted); font-size:0.86rem; margin:0 0 12px;">
-        可設定欄位顯示名稱、是否使用下拉式選單寫入與選項排序。
+        可設定欄位顯示名稱、是否使用下拉式選單寫入與選項排序，並同步儲存至 D1。
       </p>
       <button type="button" id="btn-reopen-dd-modal" class="btn btn-sm">開啟下拉式清單維護彈窗</button>
     </section>
   `;
 
   const openIt = () => {
-    openDropdownConfigModal(initialMeta, (nextMeta) => {
-      saveFieldMeta(nextMeta);
+    openDropdownConfigModal(initialMeta, async (nextMeta) => {
+      await persistFieldMetaToD1(nextMeta);
       if (typeof payload?.onMetaUpdated === 'function') payload.onMetaUpdated(nextMeta);
     });
   };
