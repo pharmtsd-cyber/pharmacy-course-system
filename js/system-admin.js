@@ -306,139 +306,224 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
     }
   }
 
-  function openRowEditModal(existingRowIdx = null) {
-    document.getElementById('user-row-modal')?.remove();
-    const isNew = existingRowIdx === null || existingRowIdx === undefined;
-    const baseRow = isNew ? {} : { ...rows[existingRowIdx] };
-    const isExistingLockedIdEmail = !isNew && String(baseRow.user_id || '').trim() !== '';
+function getTodayDateString() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Taipei',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(new Date());
+  const y = parts.find((p) => p.type === 'year')?.value || '2026';
+  const m = parts.find((p) => p.type === 'month')?.value || '01';
+  const d = parts.find((p) => p.type === 'day')?.value || '01';
+  return `${y}-${m}-${d}`;
+}
 
-    const modal = document.createElement('div');
-    modal.id = 'user-row-modal';
-    modal.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:1000; display:flex; align-items:center; justify-content:center; padding:14px;';
-    document.body.appendChild(modal);
+function getNowDateTimeString() {
+  const now = new Date();
+  const datePart = getTodayDateString();
+  const timePart = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Taipei',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false
+  }).format(now);
+  return `${datePart} ${timePart}`;
+}
 
-    const renderFieldInput = (col) => {
-      const label = esc(fieldMeta[col]?.label || col);
-      const val = String(baseRow[col] ?? '');
-      const locked = READONLY_SYSTEM_FIELDS.has(col) || (LOCKED_AFTER_CREATE_FIELDS.has(col) && isExistingLockedIdEmail);
+function normalizeDateInputValue(val) {
+  const s = String(val ?? '').trim();
+  if (!s) return '';
+  const match = s.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})/);
+  if (!match) return '';
+  return `${match[1]}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}`;
+}
 
-      if (locked) {
-        return `
-          <div class="form-group">
-            <label>${label}</label>
-            <input type="text" id="rmf-${col}" value="${esc(val)}" readonly style="background:#f8fafc; color:var(--muted);" />
-          </div>
-        `;
-      }
+function openRowEditModal(existingRowIdx = null) {
+  document.getElementById('user-row-modal')?.remove();
+  const isNew = existingRowIdx === null || existingRowIdx === undefined;
+  const baseRow = isNew ? {} : { ...rows[existingRowIdx] };
+  const isExistingLockedIdEmail = !isNew && String(baseRow.user_id || '').trim() !== '';
 
-      if (col === 'is_admin') {
-        return `
-          <div class="form-group">
-            <label>${label}</label>
-            <select id="rmf-${col}">
-              <option value="否" ${val === '是' ? '' : 'selected'}>否</option>
-              <option value="是" ${val === '是' ? 'selected' : ''}>是</option>
-            </select>
-          </div>
-        `;
-      }
+  const newVisibleCols = [
+    'user_id',
+    'name',
+    'status',
+    'join_date',
+    'info_level',
+    'mgmt_role',
+    'student_role',
+    'teacher_role',
+    'is_admin',
+    'department',
+    'prof_level'
+  ];
 
-      if (hasDropdown(col)) {
-        const opts = fieldMeta[col].options;
-        const inOpts = opts.includes(val);
-        return `
-          <div class="form-group">
-            <label>${label}</label>
-            <select id="rmf-${col}">
-              <option value="">-- 請選擇 --</option>
-              ${!inOpts && val !== '' ? `<option value="${esc(val)}" selected>${esc(val)}（目前值不在選項內）</option>` : ''}
-              ${opts.map((o) => `<option value="${esc(o)}" ${o === val ? 'selected' : ''}>${esc(o)}</option>`).join('')}
-            </select>
-          </div>
-        `;
-      }
+  const editVisibleCols = USER_COLUMNS.filter((col) => col !== 'password');
+  const colsToRender = isNew ? newVisibleCols : editVisibleCols;
 
+  const modal = document.createElement('div');
+  modal.id = 'user-row-modal';
+  modal.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:1000; display:flex; align-items:center; justify-content:center; padding:14px;';
+  document.body.appendChild(modal);
+
+  const renderFieldInput = (col) => {
+    const label = esc(fieldMeta[col]?.label || col);
+    let val = String(baseRow[col] ?? '');
+
+    if (isNew) {
+      if (col === 'join_date') val = getTodayDateString();
+      if (col === 'prof_level') val = 'P0';
+      if (col === 'status' && !val) val = '在職';
+      if (col === 'department' && !val) val = '藥學部';
+      if (col === 'is_admin' && !val) val = '否';
+    }
+
+    const locked = READONLY_SYSTEM_FIELDS.has(col) || (LOCKED_AFTER_CREATE_FIELDS.has(col) && isExistingLockedIdEmail);
+
+    if (locked) {
       return `
         <div class="form-group">
-          <label>${label}${col === 'user_id' || col === 'name' ? ' *' : ''}</label>
-          <input type="text" id="rmf-${col}" value="${esc(val)}" ${col === 'user_id' || col === 'name' ? 'required' : ''} />
+          <label>${label}</label>
+          <input type="text" id="rmf-${col}" value="${esc(val)}" readonly style="background:#f8fafc; color:var(--muted);" />
         </div>
       `;
-    };
+    }
 
-    modal.innerHTML = `
-      <div class="card" style="max-width:740px; width:100%; max-height:90vh; overflow-y:auto; margin:0;">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
-          <h3 style="margin:0;">${isNew ? '新增人員' : `編輯人員（${esc(baseRow.user_id || '')}）`}</h3>
-          <button type="button" id="rm-close-x" class="btn btn-sm btn-secondary">關閉</button>
+    if (col === 'join_date' || col === 'leave_date') {
+      const dateVal = normalizeDateInputValue(val);
+      return `
+        <div class="form-group">
+          <label>${label}</label>
+          <input type="date" id="rmf-${col}" value="${esc(dateVal)}" />
         </div>
+      `;
+    }
 
-        <form id="rm-form" class="grid-2">
-          ${USER_COLUMNS.map((col) => renderFieldInput(col)).join('')}
-          <div class="form-group">
-            <label>預設密碼（留空預設同 user_id；不顯示密碼）</label>
-            <input type="password" id="rmf-init-password" placeholder="留空預設同 user_id" />
-          </div>
-          <div class="form-group" style="grid-column:1 / -1; display:flex; gap:8px; justify-content:flex-end; align-items:center;">
-            <span id="rm-msg" class="msg" style="margin:0;"></span>
-            <button type="button" id="rm-cancel-btn" class="btn btn-sm btn-secondary">取消</button>
-            <button type="submit" class="btn btn-sm btn-success">儲存</button>
-          </div>
-        </form>
+    if (col === 'is_admin') {
+      return `
+        <div class="form-group">
+          <label>${label}</label>
+          <select id="rmf-${col}">
+            <option value="否" ${val === '是' ? '' : 'selected'}>否</option>
+            <option value="是" ${val === '是' ? 'selected' : ''}>是</option>
+          </select>
+        </div>
+      `;
+    }
+
+    if (hasDropdown(col)) {
+      const opts = fieldMeta[col].options;
+      const inOpts = opts.includes(val);
+      return `
+        <div class="form-group">
+          <label>${label}</label>
+          <select id="rmf-${col}">
+            <option value="">-- 請選擇 --</option>
+            ${!inOpts && val !== '' ? `<option value="${esc(val)}" selected>${esc(val)}（目前值不在選項內）</option>` : ''}
+            ${opts.map((o) => `<option value="${esc(o)}" ${o === val ? 'selected' : ''}>${esc(o)}</option>`).join('')}
+          </select>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="form-group">
+        <label>${label}${col === 'user_id' || col === 'name' ? ' *' : ''}</label>
+        <input type="text" id="rmf-${col}" value="${esc(val)}" ${col === 'user_id' || col === 'name' ? 'required' : ''} />
       </div>
     `;
+  };
 
-    const closeModal = () => modal.remove();
-    modal.querySelector('#rm-close-x').addEventListener('click', closeModal);
-    modal.querySelector('#rm-cancel-btn').addEventListener('click', closeModal);
+  modal.innerHTML = `
+    <div class="card" style="max-width:740px; width:100%; max-height:90vh; overflow-y:auto; margin:0;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
+        <h3 style="margin:0;">${isNew ? '新增人員' : `編輯人員（${esc(baseRow.user_id || '')}）`}</h3>
+        <button type="button" id="rm-close-x" class="btn btn-sm btn-secondary">關閉</button>
+      </div>
 
-    modal.querySelector('#rm-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const uid = String(modal.querySelector('#rmf-user_id')?.value || '').trim().toUpperCase();
-      const name = String(modal.querySelector('#rmf-name')?.value || '').trim();
-      const msgEl = modal.querySelector('#rm-msg');
-      if (!uid || !name) {
-        msgEl.className = 'msg err';
-        msgEl.textContent = 'user_id 與 name 為必填';
-        return;
-      }
+      <form id="rm-form" class="grid-2">
+        ${colsToRender.map((col) => renderFieldInput(col)).join('')}
+        <div class="form-group" style="grid-column:1 / -1; display:flex; gap:8px; justify-content:flex-end; align-items:center;">
+          <span id="rm-msg" class="msg" style="margin:0;"></span>
+          <button type="button" id="rm-cancel-btn" class="btn btn-sm btn-secondary">取消</button>
+          <button type="submit" class="btn btn-sm btn-success">儲存</button>
+        </div>
+      </form>
+    </div>
+  `;
 
-      const initPwd = modal.querySelector('#rmf-init-password')?.value || '';
-      const payload = {
-        is_new: isNew,
-        user_id: uid,
-        name,
-        email: String(modal.querySelector('#rmf-email')?.value || '').trim(),
-        status: String(modal.querySelector('#rmf-status')?.value || '').trim(),
-        department: String(modal.querySelector('#rmf-department')?.value || '').trim(),
-        prof_level: String(modal.querySelector('#rmf-prof_level')?.value || '').trim(),
-        info_level: String(modal.querySelector('#rmf-info_level')?.value || '').trim(),
-        mgmt_role: String(modal.querySelector('#rmf-mgmt_role')?.value || '').trim(),
-        student_role: String(modal.querySelector('#rmf-student_role')?.value || '').trim(),
-        teacher_role: String(modal.querySelector('#rmf-teacher_role')?.value || '').trim(),
-        is_admin: String(modal.querySelector('#rmf-is_admin')?.value || '否').trim(),
-        join_date: String(modal.querySelector('#rmf-join_date')?.value || '').trim(),
-        leave_date: String(modal.querySelector('#rmf-leave_date')?.value || '').trim(),
-        password: initPwd ? initPwd : uid
-      };
+  const closeModal = () => modal.remove();
+  modal.querySelector('#rm-close-x').addEventListener('click', closeModal);
+  modal.querySelector('#rm-cancel-btn').addEventListener('click', closeModal);
 
-      const resp = await apiFetch('/api/admin/users/save', {
-        method: 'POST',
-        body: JSON.stringify(payload)
-      });
+  modal.querySelector('#rm-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const uid = String(modal.querySelector('#rmf-user_id')?.value || '').trim().toUpperCase();
+    const name = String(modal.querySelector('#rmf-name')?.value || '').trim();
+    const msgEl = modal.querySelector('#rm-msg');
+    if (!uid || !name) {
+      msgEl.className = 'msg err';
+      msgEl.textContent = 'user_id 與 name 為必填';
+      return;
+    }
 
-      if (!resp.ok) {
-        msgEl.className = 'msg err';
-        msgEl.textContent = resp.data?.error || '儲存失敗';
-        return;
-      }
+    const nowStr = getNowDateTimeString();
+    const joinVal = isNew
+      ? (normalizeDateInputValue(modal.querySelector('#rmf-join_date')?.value) || getTodayDateString())
+      : normalizeDateInputValue(modal.querySelector('#rmf-join_date')?.value);
 
-      persistedIds.add(uid);
-      closeModal();
-      alert('已儲存人員資料');
-      if (typeof refreshAll === 'function') await refreshAll();
+    const leaveVal = isNew
+      ? ''
+      : normalizeDateInputValue(modal.querySelector('#rmf-leave_date')?.value);
+
+    const emailVal = isNew
+      ? ''
+      : String(modal.querySelector('#rmf-email')?.value || baseRow.email || '').trim();
+
+    const profVal = isNew
+      ? (String(modal.querySelector('#rmf-prof_level')?.value || '').trim() || 'P0')
+      : String(modal.querySelector('#rmf-prof_level')?.value || '').trim();
+
+    const payload = {
+      is_new: isNew,
+      user_id: uid,
+      name,
+      email: emailVal,
+      status: String(modal.querySelector('#rmf-status')?.value || '').trim(),
+      department: String(modal.querySelector('#rmf-department')?.value || '').trim(),
+      prof_level: profVal,
+      info_level: String(modal.querySelector('#rmf-info_level')?.value || '').trim(),
+      mgmt_role: String(modal.querySelector('#rmf-mgmt_role')?.value || '').trim(),
+      student_role: String(modal.querySelector('#rmf-student_role')?.value || '').trim(),
+      teacher_role: String(modal.querySelector('#rmf-teacher_role')?.value || '').trim(),
+      is_admin: String(modal.querySelector('#rmf-is_admin')?.value || '否').trim(),
+      join_date: joinVal,
+      leave_date: leaveVal,
+      last_seen_in_group: isNew ? '' : String(baseRow.last_seen_in_group || ''),
+      last_sync_at: isNew ? '' : String(baseRow.last_sync_at || ''),
+      updated_at: nowStr,
+      password: uid
+    };
+
+    const resp = await apiFetch('/api/admin/users/save', {
+      method: 'POST',
+      body: JSON.stringify(payload)
     });
-  }
+
+    if (!resp.ok) {
+      msgEl.className = 'msg err';
+      msgEl.textContent = resp.data?.error || '儲存失敗';
+      return;
+    }
+
+    persistedIds.add(uid);
+    closeModal();
+    alert('已儲存人員資料');
+    if (typeof refreshAll === 'function') await refreshAll();
+  });
+}
 
   function renderBatchSetterControl() {
     const editableCols = USER_COLUMNS.filter(
