@@ -31,12 +31,6 @@ const PAGES = {
     renderDisplay: renderCoursesPage,
     adminOnly: false
   },
-  checkin: {
-    icon: '📍',
-    label: '課程簽到',
-    renderDisplay: renderCheckinPage,
-    adminOnly: false
-  },
   stats: {
     icon: '📊',
     label: '達成率統計',
@@ -263,7 +257,7 @@ async function handleScannedQrTokenIfPresent() {
   if (!qrToken) return false;
 
   handledQrTokenInUrl = true;
-  window.history.replaceState({}, '', `${window.location.pathname}${window.location.hash || '#checkin'}`);
+  window.history.replaceState({}, '', `${window.location.pathname}#courses`);
 
   const res = await apiFetch('/api/checkin', {
     method: 'POST',
