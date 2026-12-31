@@ -15,6 +15,7 @@ import { renderCoursesPage } from './courses.js';
 import { renderCheckinPage } from './checkin.js';
 import { renderStatsPage } from './stats.js';
 import { renderAdminQrPage } from './admin-qr.js';
+import { renderQrDisplayPane } from './admin-qr-display.js';
 import { renderUserListAdminPane, renderSystemAdminPage } from './system-admin.js';
 
 const PAGES = {
@@ -47,10 +48,27 @@ const PAGES = {
     label: '人員清單維護',
     renderDisplay: renderUserListAdminPane,
     adminOnly: true
+  },
+  qr_display: {
+    icon: '📱',
+    label: '顯示 QR Code',
+    renderDisplay: renderQrDisplayPane,
+    adminOnly: true
   }
 };
 
 let cachedAllUsers = [];
+let activePaneCleanup = null;
+let handledQrTokenInUrl = false;
+
+function runActivePaneCleanup() {
+  if (typeof activePaneCleanup === 'function') {
+    try {
+      activePaneCleanup();
+    } catch {}
+  }
+  activePaneCleanup = null;
+}
 
 async function ensureAllUsersIfNeeded(canMaintain) {
   if (!canMaintain) return [];
@@ -66,6 +84,8 @@ function renderSidebar(activeKey, realUser, viewUser, allUsers, onRefresh) {
   const canMaintain = canMaintainSystem(realUser);
   const collapsed = isSidebarCollapsed();
   const sidebarEl = document.getElementById('app-sidebar');
+  if (!sidebarEl) return;
+
   sidebarEl.classList.toggle('collapsed', collapsed);
 
   const imp = getImpersonatedUser();
@@ -85,7 +105,7 @@ function renderSidebar(activeKey, realUser, viewUser, allUsers, onRefresh) {
     <div>
       <div class="app-sidebar-header">
         <a href="#home" class="app-brand-group">
-          <img src="./assets/femh-pharmacy-logo.png" alt="亞東醫院藥學部 Logo" class="logo-square" />
+          <img src="./femh-pharmacy-logo.png" alt="亞東醫院藥學部 Logo" class="logo-square" />
           <span class="app-brand-title">亞東醫院藥學部<br /><span style="font-size:0.78rem; font-weight:600; color:var(--muted);">課程簽到系統</span></span>
         </a>
         <button type="button" id="btn-toggle-sidebar" class="btn btn-sm btn-secondary" title="伸縮選單">
@@ -124,16 +144,17 @@ function renderSidebar(activeKey, realUser, viewUser, allUsers, onRefresh) {
     </div>
   `;
 
-  document.getElementById('btn-toggle-sidebar').addEventListener('click', () => {
+  document.getElementById('btn-toggle-sidebar')?.addEventListener('click', () => {
     setSidebarCollapsed(!isSidebarCollapsed());
     renderSidebar(activeKey, realUser, viewUser, allUsers, onRefresh);
   });
 
-  document.getElementById('btn-change-pwd').addEventListener('click', () => {
+  document.getElementById('btn-change-pwd')?.addEventListener('click', () => {
     openChangePasswordModal(realUser);
   });
 
-  document.getElementById('btn-logout').addEventListener('click', () => {
+  document.getElementById('btn-logout')?.addEventListener('click', () => {
+    runActivePaneCleanup();
     clearAuth();
     location.hash = '';
     location.reload();
@@ -155,9 +176,9 @@ function renderSidebar(activeKey, realUser, viewUser, allUsers, onRefresh) {
     };
 
     populateOptions('');
-    searchInput.addEventListener('input', (e) => populateOptions(e.target.value));
+    searchInput?.addEventListener('input', (e) => populateOptions(e.target.value));
 
-    sel.addEventListener('change', async () => {
+    sel?.addEventListener('change', async () => {
       const pickedId = sel.value;
       if (pickedId === realUser.user_id) {
         setImpersonatedUser(null);
@@ -208,8 +229,8 @@ function openChangePasswordModal(realUser) {
   `;
   document.body.appendChild(modal);
 
-  document.getElementById('pwd-cancel').addEventListener('click', () => modal.remove());
-  document.getElementById('pwd-form').addEventListener('submit', async (e) => {
+  document.getElementById('pwd-cancel')?.addEventListener('click', () => modal.remove());
+  document.getElementById('pwd-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const msg = document.getElementById('pwd-msg');
     const old_password = document.getElementById('old-pwd').value;
@@ -235,9 +256,32 @@ function openChangePasswordModal(realUser) {
   });
 }
 
+async function handleScannedQrTokenIfPresent() {
+  if (handledQrTokenInUrl) return false;
+  const params = new URLSearchParams(window.location.search);
+  const qrToken = (params.get('qr_token') || params.get('token') || '').trim();
+  if (!qrToken) return false;
+
+  handledQrTokenInUrl = true;
+  window.history.replaceState({}, '', `${window.location.pathname}${window.location.hash || '#checkin'}`);
+
+  const res = await apiFetch('/api/checkin', {
+    method: 'POST',
+    body: JSON.stringify({
+      checkin_type: 'onsite',
+      qr_token: qrToken
+    })
+  });
+
+  alert(res.ok ? (res.data?.message || '現場簽到成功') : (res.data?.error || '現場簽到失敗'));
+  return true;
+}
+
 async function navigate(pageKey) {
   const realUser = getUser();
   if (!realUser) return;
+
+  runActivePaneCleanup();
 
   const canMaintain = canMaintainSystem(realUser);
   let targetKey = PAGES[pageKey] ? pageKey : 'home';
@@ -251,33 +295,41 @@ async function navigate(pageKey) {
   const displayEl = document.getElementById('display-pane');
   const adminEl = document.getElementById('admin-pane');
 
-  let activeAdminRenderer = null;
-  let activeAdminPayload = null;
-
   const setAdminPanel = async (rendererFn, payload = null) => {
     if (!canMaintain || !rendererFn) {
-      activeAdminRenderer = null;
-      activeAdminPayload = null;
-      gridEl.classList.remove('split-view');
-      adminEl.classList.add('hidden');
-      adminEl.innerHTML = '';
+      gridEl?.classList.remove('split-view');
+      adminEl?.classList.add('hidden');
+      if (adminEl) adminEl.innerHTML = '';
       return;
     }
-    activeAdminRenderer = rendererFn;
-    activeAdminPayload = payload;
-    gridEl.classList.add('split-view');
-    adminEl.classList.remove('hidden');
-    adminEl.innerHTML = '<div class="card">載入維護面板中...</div>';
+    gridEl?.classList.add('split-view');
+    adminEl?.classList.remove('hidden');
+    if (adminEl) adminEl.innerHTML = '<div class="card">載入維護面板中...</div>';
     await rendererFn(adminEl, {
-      ...ctx,
-      payload,
-      closeAdmin: () => setAdminPanel(null, null)
+      user: viewUser,
+      realUser,
+      viewUser,
+      canMaintain,
+      navigate,
+      openAdmin: setAdminPanel,
+      closeAdmin: () => setAdminPanel(null, null),
+      payload
     });
   };
 
   const refreshDisplayOnly = async () => {
+    runActivePaneCleanup();
     if (pageCfg.renderDisplay) {
-      await pageCfg.renderDisplay(displayEl, ctx);
+      const cleanup = await pageCfg.renderDisplay(displayEl, {
+        user: viewUser,
+        realUser,
+        viewUser,
+        canMaintain,
+        navigate,
+        openAdmin: setAdminPanel,
+        closeAdmin: () => setAdminPanel(null, null)
+      });
+      if (typeof cleanup === 'function') activePaneCleanup = cleanup;
     }
   };
 
@@ -302,27 +354,30 @@ async function navigate(pageKey) {
 
   await setAdminPanel(null, null);
 
-  displayEl.innerHTML = '<div class="card">載入顯示畫面中...</div>';
-  if (pageCfg.renderDisplay) {
-    await pageCfg.renderDisplay(displayEl, ctx);
+  if (displayEl) {
+    displayEl.innerHTML = '<div class="card">載入顯示畫面中...</div>';
+    if (pageCfg.renderDisplay) {
+      const cleanup = await pageCfg.renderDisplay(displayEl, ctx);
+      if (typeof cleanup === 'function') activePaneCleanup = cleanup;
+    }
   }
 }
 
-document.getElementById('login-form').addEventListener('submit', async (e) => {
+document.getElementById('login-form')?.addEventListener('submit', async (e) => {
   e.preventDefault();
   const errEl = document.getElementById('login-error');
-  errEl.textContent = '';
+  if (errEl) errEl.textContent = '';
 
   const res = await apiFetch('/api/auth/login', {
     method: 'POST',
     body: JSON.stringify({
-      user_id: document.getElementById('login-uid').value.trim(),
-      password: document.getElementById('login-pwd').value
+      user_id: document.getElementById('login-uid')?.value.trim(),
+      password: document.getElementById('login-pwd')?.value
     })
   });
 
   if (!res.ok) {
-    errEl.textContent = res.data?.error || '登入失敗';
+    if (errEl) errEl.textContent = res.data?.error || '登入失敗';
     return;
   }
   setImpersonatedUser(null);
@@ -335,18 +390,21 @@ window.addEventListener('hashchange', () => {
   navigate(key);
 });
 
-function init() {
+async function init() {
   const realUser = getUser();
   if (!realUser) {
-    document.getElementById('login-view').classList.remove('hidden');
-    document.getElementById('app-view').classList.add('hidden');
+    document.getElementById('login-view')?.classList.remove('hidden');
+    document.getElementById('app-view')?.classList.add('hidden');
     return;
   }
-  document.getElementById('login-view').classList.add('hidden');
-  document.getElementById('app-view').classList.remove('hidden');
+  document.getElementById('login-view')?.classList.add('hidden');
+  document.getElementById('app-view')?.classList.remove('hidden');
 
-  const key = location.hash.replace('#', '').split('?')[0] || 'home';
-  navigate(key);
+  const hadQrToken = await handleScannedQrTokenIfPresent();
+  const key = hadQrToken
+    ? 'checkin'
+    : (location.hash.replace('#', '').split('?')[0] || 'home');
+  await navigate(key);
 }
 
 init();
