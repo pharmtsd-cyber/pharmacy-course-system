@@ -8,13 +8,40 @@ function resolveFileUrl(key) {
   return `${API_BASE}/api/files/${encodeURIComponent(key)}`;
 }
 
-export async function renderCoursesPage(container, { canMaintain, openAdmin, refreshDisplay, navigate }) {
+function extractTokenFromScanText(raw) {
+  const txt = String(raw || '').trim();
+  if (!txt) return '';
+  try {
+    const u = new URL(txt);
+    return (u.searchParams.get('qr_token') || u.searchParams.get('token') || txt).trim();
+  } catch {
+    const m = txt.match(/(?:qr_token|token)=([^&\s]+)/i);
+    return m ? decodeURIComponent(m[1]).trim() : txt;
+  }
+}
+
+export async function renderCoursesPage(container, { canMaintain, openAdmin, refreshDisplay }) {
   const now = new Date();
   let currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   let viewMode = 'calendar';
   let selectedDate = '';
   let allCourses = [];
   const allowEdit = Boolean(canMaintain);
+
+  let stream = null;
+  let scanRafId = null;
+  let submittingCheckin = false;
+
+  function stopCamera() {
+    if (scanRafId) {
+      cancelAnimationFrame(scanRafId);
+      scanRafId = null;
+    }
+    if (stream) {
+      stream.getTracks().forEach((t) => t.stop());
+      stream = null;
+    }
+  }
 
   container.innerHTML = `
     <section class="card">
@@ -41,21 +68,27 @@ export async function renderCoursesPage(container, { canMaintain, openAdmin, ref
     </section>
 
     <div id="c-modal" class="hidden" style="position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:999; display:flex; align-items:center; justify-content:center; padding:14px;">
-      <div class="card" style="max-width:560px; width:100%; max-height:88vh; overflow-y:auto; margin:0;">
+      <div class="card" style="max-width:580px; width:100%; max-height:90vh; overflow-y:auto; margin:0;">
         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
           <h3 id="cm-title" style="margin:0;"></h3>
           <button type="button" id="cm-close" class="btn btn-sm btn-secondary">關閉</button>
         </div>
         <div id="cm-body" style="margin-top:12px; font-size:0.92rem; line-height:1.6;"></div>
+        <div id="cm-checkin-area" style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:10px;"></div>
         <div id="cm-actions" style="margin-top:14px; display:flex; gap:8px; flex-wrap:wrap;"></div>
       </div>
     </div>
   `;
 
   const modalEl = document.getElementById('c-modal');
-  document.getElementById('cm-close').addEventListener('click', () => modalEl.classList.add('hidden'));
+  const closeModal = () => {
+    stopCamera();
+    modalEl.classList.add('hidden');
+  };
+
+  document.getElementById('cm-close').addEventListener('click', closeModal);
   modalEl.addEventListener('click', (e) => {
-    if (e.target === modalEl) modalEl.classList.add('hidden');
+    if (e.target === modalEl) closeModal();
   });
 
   async function deleteCourse(courseId) {
@@ -68,7 +101,96 @@ export async function renderCoursesPage(container, { canMaintain, openAdmin, ref
     if (typeof refreshDisplay === 'function') await refreshDisplay();
   }
 
+  async function submitCourseCheckin(payload) {
+    if (submittingCheckin) return;
+    submittingCheckin = true;
+    const msgEl = document.getElementById('cm-checkin-msg');
+    if (msgEl) {
+      msgEl.className = 'msg';
+      msgEl.textContent = '打卡處理中...';
+    }
+    try {
+      const res = await apiFetch('/api/checkin', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) {
+        if (msgEl) {
+          msgEl.className = 'msg err';
+          msgEl.textContent = res.data?.error || '打卡失敗';
+        }
+        return;
+      }
+      alert(res.data?.message || '打卡完成');
+      closeModal();
+      if (typeof refreshDisplay === 'function') await refreshDisplay();
+    } finally {
+      submittingCheckin = false;
+    }
+  }
+
+  async function startCameraScanner(courseId) {
+    const scannerBox = document.getElementById('cm-scanner-box');
+    const videoEl = document.getElementById('cm-video');
+    const statusEl = document.getElementById('cm-scan-status');
+    if (!scannerBox || !videoEl) return;
+
+    scannerBox.classList.remove('hidden');
+    stopCamera();
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      if (statusEl) statusEl.textContent = '此裝置不支援相機，請直接於下方輸入或貼上 QR 驗證碼';
+      return;
+    }
+
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment' }
+      });
+      videoEl.srcObject = stream;
+      await videoEl.play();
+
+      const hasDetector = typeof window.BarcodeDetector === 'function';
+      const detector = hasDetector ? new window.BarcodeDetector({ formats: ['qr_code'] }) : null;
+
+      if (!detector) {
+        if (statusEl) statusEl.textContent = '相機已開啟（若無法自動辨識，請掃描後貼上驗證碼或網址）';
+        return;
+      }
+
+      if (statusEl) statusEl.textContent = '請將鏡頭對準現場最新 QR Code...';
+
+      const tick = async () => {
+        if (!stream || videoEl.readyState < 2) {
+          scanRafId = requestAnimationFrame(tick);
+          return;
+        }
+        try {
+          const codes = await detector.detect(videoEl);
+          if (codes && codes.length > 0) {
+            const token = extractTokenFromScanText(codes[0].rawValue || '');
+            if (token) {
+              stopCamera();
+              await submitCourseCheckin({
+                course_id: courseId,
+                checkin_type: 'onsite',
+                qr_token: token
+              });
+              return;
+            }
+          }
+        } catch {}
+        scanRafId = requestAnimationFrame(tick);
+      };
+
+      scanRafId = requestAnimationFrame(tick);
+    } catch {
+      if (statusEl) statusEl.textContent = '無法啟動相機權限，請改用下方輸入／貼上 QR 驗證碼';
+    }
+  }
+
   function openCourseModal(c) {
+    stopCamera();
     document.getElementById('cm-title').textContent = c.course_name || '課程詳情';
     const links = [];
     if (c.attachment_url) {
@@ -83,39 +205,93 @@ export async function renderCoursesPage(container, { canMaintain, openAdmin, ref
       <div><strong>授課講師：</strong>${c.instructor || '未定'}</div>
       <div><strong>上課地點：</strong>${c.location_name || c.location_code || '未定'}</div>
       <div><strong>課程類別：</strong>${c.category_name || c.course_category || '未分類'}｜<strong>積點：</strong>${c.credit_name || c.credit_code || '無'}</div>
-      <div><strong>簽到方式：</strong>${c.allow_remote ? (c.remote_window_open ? '定位打卡 ＋ 遠端打卡開放中' : '定位打卡 ＋ 遠端打卡') : '定位打卡'}${c.need_checkout ? '｜需簽退' : ''}</div>
+      <div><strong>簽到方式：</strong>掃描 QR Code ＋ 值班打卡${c.allow_remote ? (c.remote_window_open ? ' ＋ 遠端打卡（開放中）' : ' ＋ 遠端打卡') : ''}${c.need_checkout ? '｜需簽退' : ''}</div>
       ${c.description ? `<div style="margin-top:10px; background:#f8fafc; padding:10px; border-radius:8px; white-space:pre-line;">${c.description}</div>` : ''}
       ${c.note ? `<div style="margin-top:8px; color:var(--muted); font-size:0.86rem;">備註：${c.note}</div>` : ''}
+    `;
+
+    document.getElementById('cm-checkin-area').innerHTML = `
+      <div style="font-size:0.88rem; font-weight:700;">課程打卡</div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button type="button" id="cm-scan-qr-btn" class="btn btn-sm">掃描 QR Code</button>
+        <button type="button" id="cm-duty-btn" class="btn btn-sm btn-secondary">值班打卡</button>
+        ${c.allow_remote ? `<button type="button" id="cm-remote-btn" class="btn btn-sm btn-secondary">遠端打卡</button>` : ''}
+      </div>
+
+      <div id="cm-scanner-box" class="hidden" style="background:#f8fafc; border:1px solid var(--border); border-radius:8px; padding:10px;">
+        <div id="cm-scan-status" style="font-size:0.8rem; color:var(--muted); margin-bottom:8px;"></div>
+        <video id="cm-video" playsinline muted style="width:100%; max-height:220px; border-radius:8px; background:#000; margin-bottom:8px;"></video>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <input id="cm-manual-token" type="text" placeholder="或貼上 / 輸入 QR 驗證碼或網址" style="flex:1; min-width:170px; padding:6px 9px; font-size:0.84rem;" />
+          <button type="button" id="cm-submit-token-btn" class="btn btn-sm btn-success">確認簽到</button>
+          <button type="button" id="cm-stop-cam-btn" class="btn btn-sm btn-secondary">關閉鏡頭</button>
+        </div>
+      </div>
+
+      <div id="cm-checkin-msg" class="msg" style="margin:0;"></div>
     `;
 
     document.getElementById('cm-actions').innerHTML = `
       <button type="button" id="cm-bm-btn" class="btn btn-sm ${c.is_bookmarked ? 'btn-success' : 'btn-secondary'}">
         ${c.is_bookmarked ? '★ 已追蹤' : '☆ 加入追蹤'}
       </button>
-      <button type="button" id="cm-checkin-btn" class="btn btn-sm">前往簽到</button>
       ${allowEdit ? `<button type="button" id="cm-edit-btn" class="btn btn-sm btn-secondary desktop-only">編輯課程</button>` : ''}
       ${allowEdit ? `<button type="button" id="cm-del-btn" class="btn btn-sm btn-danger desktop-only">刪除課程</button>` : ''}
       ${links.join('')}
     `;
+
+    document.getElementById('cm-scan-qr-btn')?.addEventListener('click', () => startCameraScanner(c.course_id));
+    document.getElementById('cm-stop-cam-btn')?.addEventListener('click', () => {
+      stopCamera();
+      document.getElementById('cm-scanner-box')?.classList.add('hidden');
+    });
+
+    document.getElementById('cm-submit-token-btn')?.addEventListener('click', async () => {
+      const raw = document.getElementById('cm-manual-token')?.value || '';
+      const token = extractTokenFromScanText(raw);
+      if (!token) {
+        const msgEl = document.getElementById('cm-checkin-msg');
+        if (msgEl) {
+          msgEl.className = 'msg err';
+          msgEl.textContent = '請先掃描或輸入 QR 驗證碼';
+        }
+        return;
+      }
+      await submitCourseCheckin({
+        course_id: c.course_id,
+        checkin_type: 'onsite',
+        qr_token: token
+      });
+    });
+
+    document.getElementById('cm-duty-btn')?.addEventListener('click', async () => {
+      if (!confirm(`確定要送出「${c.course_name}」的值班打卡嗎？送出後將由教育組人工審核。`)) return;
+      await submitCourseCheckin({
+        course_id: c.course_id,
+        checkin_type: 'duty_remote'
+      });
+    });
+
+    document.getElementById('cm-remote-btn')?.addEventListener('click', async () => {
+      if (!confirm(`確定要送出「${c.course_name}」的遠端打卡嗎？送出後將由教育組人工審核。`)) return;
+      await submitCourseCheckin({
+        course_id: c.course_id,
+        checkin_type: 'remote'
+      });
+    });
 
     document.getElementById('cm-bm-btn').addEventListener('click', async () => {
       const ok = await toggleBookmark(c.course_id);
       if (ok) openCourseModal(allCourses.find((x) => x.course_id === c.course_id) || c);
     });
 
-    document.getElementById('cm-checkin-btn').addEventListener('click', () => {
-      modalEl.classList.add('hidden');
-      location.hash = 'checkin';
-      navigate('checkin');
-    });
-
     document.getElementById('cm-edit-btn')?.addEventListener('click', () => {
-      modalEl.classList.add('hidden');
+      closeModal();
       openAdmin(renderAdminQrPage, { mode: 'edit', course: c, refreshDisplay });
     });
 
     document.getElementById('cm-del-btn')?.addEventListener('click', async () => {
-      modalEl.classList.add('hidden');
+      closeModal();
       await deleteCourse(c.course_id);
     });
 
@@ -219,11 +395,10 @@ export async function renderCoursesPage(container, { canMaintain, openAdmin, ref
           <div style="font-size:0.86rem; color:var(--muted);">地點：${c.location_name || c.location_code || '未定'}｜講師：${c.instructor || '未定'}</div>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button type="button" class="btn btn-sm btn-secondary" data-open-cid="${c.course_id}">詳情</button>
+          <button type="button" class="btn btn-sm btn-secondary" data-open-cid="${c.course_id}">詳情與打卡</button>
           <button type="button" class="btn btn-sm ${c.is_bookmarked ? 'btn-success' : 'btn-secondary'}" data-bm="${c.course_id}">
             ${c.is_bookmarked ? '★ 已追蹤' : '☆ 追蹤'}
           </button>
-          <button type="button" class="btn btn-sm" data-go-checkin="1">前往簽到</button>
           ${allowEdit ? `<button type="button" class="btn btn-sm btn-secondary desktop-only" data-edit-c="${c.course_id}">編輯</button>` : ''}
           ${allowEdit ? `<button type="button" class="btn btn-sm btn-danger desktop-only" data-del-c="${c.course_id}">刪除</button>` : ''}
         </div>
@@ -257,13 +432,6 @@ export async function renderCoursesPage(container, { canMaintain, openAdmin, ref
 
     mainEl.querySelectorAll('[data-bm]').forEach((btn) => {
       btn.addEventListener('click', () => toggleBookmark(btn.dataset.bm));
-    });
-
-    mainEl.querySelectorAll('[data-go-checkin]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        location.hash = 'checkin';
-        navigate('checkin');
-      });
     });
 
     mainEl.querySelectorAll('[data-edit-c]').forEach((btn) => {
