@@ -28,9 +28,12 @@ export async function renderCoursesPage(container, { canMaintain, openAdmin, ref
   let allCourses = [];
   const allowEdit = Boolean(canMaintain);
 
+  let renderSeq = 0;
   let stream = null;
   let scanRafId = null;
   let submittingCheckin = false;
+
+  const q = (sel) => container.querySelector(sel);
 
   function stopCamera() {
     if (scanRafId) {
@@ -80,14 +83,14 @@ export async function renderCoursesPage(container, { canMaintain, openAdmin, ref
     </div>
   `;
 
-  const modalEl = document.getElementById('c-modal');
+  const modalEl = q('#c-modal');
   const closeModal = () => {
     stopCamera();
-    modalEl.classList.add('hidden');
+    modalEl?.classList.add('hidden');
   };
 
-  document.getElementById('cm-close').addEventListener('click', closeModal);
-  modalEl.addEventListener('click', (e) => {
+  q('#cm-close')?.addEventListener('click', closeModal);
+  modalEl?.addEventListener('click', (e) => {
     if (e.target === modalEl) closeModal();
   });
 
@@ -104,7 +107,7 @@ export async function renderCoursesPage(container, { canMaintain, openAdmin, ref
   async function submitCourseCheckin(payload) {
     if (submittingCheckin) return;
     submittingCheckin = true;
-    const msgEl = document.getElementById('cm-checkin-msg');
+    const msgEl = q('#cm-checkin-msg');
     if (msgEl) {
       msgEl.className = 'msg';
       msgEl.textContent = '打卡處理中...';
@@ -130,9 +133,9 @@ export async function renderCoursesPage(container, { canMaintain, openAdmin, ref
   }
 
   async function startCameraScanner(courseId) {
-    const scannerBox = document.getElementById('cm-scanner-box');
-    const videoEl = document.getElementById('cm-video');
-    const statusEl = document.getElementById('cm-scan-status');
+    const scannerBox = q('#cm-scanner-box');
+    const videoEl = q('#cm-video');
+    const statusEl = q('#cm-scan-status');
     if (!scannerBox || !videoEl) return;
 
     scannerBox.classList.remove('hidden');
@@ -191,7 +194,13 @@ export async function renderCoursesPage(container, { canMaintain, openAdmin, ref
 
   function openCourseModal(c) {
     stopCamera();
-    document.getElementById('cm-title').textContent = c.course_name || '課程詳情';
+    const titleEl = q('#cm-title');
+    const bodyEl = q('#cm-body');
+    const checkinAreaEl = q('#cm-checkin-area');
+    const actionsEl = q('#cm-actions');
+    if (!titleEl || !bodyEl || !checkinAreaEl || !actionsEl || !modalEl) return;
+
+    titleEl.textContent = c.course_name || '課程詳情';
     const links = [];
     if (c.attachment_url) {
       links.push(`<a href="${resolveFileUrl(c.attachment_url)}" target="_blank" rel="noopener" class="btn btn-sm btn-secondary">課程附件／講義</a>`);
@@ -200,8 +209,12 @@ export async function renderCoursesPage(container, { canMaintain, openAdmin, ref
       links.push(`<a href="${c.survey_url}" target="_blank" rel="noopener" class="btn btn-sm btn-secondary">課後問卷</a>`);
     }
 
-    document.getElementById('cm-body').innerHTML = `
-      <div><strong>日期時間：</strong>${c.course_date || '-'} ${c.start_time || ''} - ${c.end_time || ''}（${c.duration_minutes || 0} 分鐘）</div>
+    const windowText = (c.checkin_start || c.checkin_end)
+      ? `｜簽到時段：${c.checkin_start || c.start_time || ''} - ${c.checkin_end || c.end_time || ''}`
+      : '';
+
+    bodyEl.innerHTML = `
+      <div><strong>日期時間：</strong>${c.course_date || '-'} ${c.start_time || ''} - ${c.end_time || ''}（${c.duration_minutes || 0} 分鐘）${windowText}</div>
       <div><strong>授課講師：</strong>${c.instructor || '未定'}</div>
       <div><strong>上課地點：</strong>${c.location_name || c.location_code || '未定'}</div>
       <div><strong>課程類別：</strong>${c.category_name || c.course_category || '未分類'}｜<strong>積點：</strong>${c.credit_name || c.credit_code || '無'}</div>
@@ -210,7 +223,7 @@ export async function renderCoursesPage(container, { canMaintain, openAdmin, ref
       ${c.note ? `<div style="margin-top:8px; color:var(--muted); font-size:0.86rem;">備註：${c.note}</div>` : ''}
     `;
 
-    document.getElementById('cm-checkin-area').innerHTML = `
+    checkinAreaEl.innerHTML = `
       <div style="font-size:0.88rem; font-weight:700;">課程打卡</div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
         <button type="button" id="cm-scan-qr-btn" class="btn btn-sm">掃描 QR Code</button>
@@ -231,7 +244,7 @@ export async function renderCoursesPage(container, { canMaintain, openAdmin, ref
       <div id="cm-checkin-msg" class="msg" style="margin:0;"></div>
     `;
 
-    document.getElementById('cm-actions').innerHTML = `
+    actionsEl.innerHTML = `
       <button type="button" id="cm-bm-btn" class="btn btn-sm ${c.is_bookmarked ? 'btn-success' : 'btn-secondary'}">
         ${c.is_bookmarked ? '★ 已追蹤' : '☆ 加入追蹤'}
       </button>
@@ -240,17 +253,17 @@ export async function renderCoursesPage(container, { canMaintain, openAdmin, ref
       ${links.join('')}
     `;
 
-    document.getElementById('cm-scan-qr-btn')?.addEventListener('click', () => startCameraScanner(c.course_id));
-    document.getElementById('cm-stop-cam-btn')?.addEventListener('click', () => {
+    q('#cm-scan-qr-btn')?.addEventListener('click', () => startCameraScanner(c.course_id));
+    q('#cm-stop-cam-btn')?.addEventListener('click', () => {
       stopCamera();
-      document.getElementById('cm-scanner-box')?.classList.add('hidden');
+      q('#cm-scanner-box')?.classList.add('hidden');
     });
 
-    document.getElementById('cm-submit-token-btn')?.addEventListener('click', async () => {
-      const raw = document.getElementById('cm-manual-token')?.value || '';
+    q('#cm-submit-token-btn')?.addEventListener('click', async () => {
+      const raw = q('#cm-manual-token')?.value || '';
       const token = extractTokenFromScanText(raw);
       if (!token) {
-        const msgEl = document.getElementById('cm-checkin-msg');
+        const msgEl = q('#cm-checkin-msg');
         if (msgEl) {
           msgEl.className = 'msg err';
           msgEl.textContent = '請先掃描或輸入 QR 驗證碼';
@@ -264,7 +277,7 @@ export async function renderCoursesPage(container, { canMaintain, openAdmin, ref
       });
     });
 
-    document.getElementById('cm-duty-btn')?.addEventListener('click', async () => {
+    q('#cm-duty-btn')?.addEventListener('click', async () => {
       if (!confirm(`確定要送出「${c.course_name}」的值班打卡嗎？送出後將由教育組人工審核。`)) return;
       await submitCourseCheckin({
         course_id: c.course_id,
@@ -272,7 +285,7 @@ export async function renderCoursesPage(container, { canMaintain, openAdmin, ref
       });
     });
 
-    document.getElementById('cm-remote-btn')?.addEventListener('click', async () => {
+    q('#cm-remote-btn')?.addEventListener('click', async () => {
       if (!confirm(`確定要送出「${c.course_name}」的遠端打卡嗎？送出後將由教育組人工審核。`)) return;
       await submitCourseCheckin({
         course_id: c.course_id,
@@ -280,17 +293,17 @@ export async function renderCoursesPage(container, { canMaintain, openAdmin, ref
       });
     });
 
-    document.getElementById('cm-bm-btn').addEventListener('click', async () => {
+    q('#cm-bm-btn')?.addEventListener('click', async () => {
       const ok = await toggleBookmark(c.course_id);
       if (ok) openCourseModal(allCourses.find((x) => x.course_id === c.course_id) || c);
     });
 
-    document.getElementById('cm-edit-btn')?.addEventListener('click', () => {
+    q('#cm-edit-btn')?.addEventListener('click', () => {
       closeModal();
-      openAdmin(renderAdminQrPage, { mode: 'edit', course: c, refreshDisplay });
+      openAdmin?.(renderAdminQrPage, { mode: 'edit', course: c, refreshDisplay });
     });
 
-    document.getElementById('cm-del-btn')?.addEventListener('click', async () => {
+    q('#cm-del-btn')?.addEventListener('click', async () => {
       closeModal();
       await deleteCourse(c.course_id);
     });
@@ -311,8 +324,8 @@ export async function renderCoursesPage(container, { canMaintain, openAdmin, ref
   }
 
   function getFilteredCourses() {
-    const onlyTracked = document.getElementById('c-tracked').checked;
-    const kw = document.getElementById('c-kw').value.trim().toLowerCase();
+    const onlyTracked = Boolean(q('#c-tracked')?.checked);
+    const kw = (q('#c-kw')?.value || '').trim().toLowerCase();
     return allCourses.filter((c) => {
       if (selectedDate && c.course_date !== selectedDate) return false;
       if (onlyTracked && !c.is_bookmarked) return false;
@@ -407,11 +420,13 @@ export async function renderCoursesPage(container, { canMaintain, openAdmin, ref
   }
 
   function draw() {
-    const clearBtn = document.getElementById('c-clear-date');
+    const clearBtn = q('#c-clear-date');
     if (clearBtn) clearBtn.classList.toggle('hidden', !selectedDate);
 
     const list = getFilteredCourses();
-    const mainEl = document.getElementById('c-main');
+    const mainEl = q('#c-main');
+    if (!mainEl) return;
+
     mainEl.innerHTML = viewMode === 'calendar' ? renderCalendarGrid(list) : renderListView(list);
 
     mainEl.querySelectorAll('[data-open-cid]').forEach((el) => {
@@ -437,7 +452,7 @@ export async function renderCoursesPage(container, { canMaintain, openAdmin, ref
     mainEl.querySelectorAll('[data-edit-c]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const item = allCourses.find((x) => x.course_id === btn.dataset.editC);
-        if (item) openAdmin(renderAdminQrPage, { mode: 'edit', course: item, refreshDisplay });
+        if (item) openAdmin?.(renderAdminQrPage, { mode: 'edit', course: item, refreshDisplay });
       });
     });
 
@@ -447,48 +462,65 @@ export async function renderCoursesPage(container, { canMaintain, openAdmin, ref
   }
 
   async function load(month = '') {
+    const mySeq = ++renderSeq;
     currentMonth = month;
     selectedDate = '';
-    document.getElementById('c-main').innerHTML = '載入中...';
-    const q = month ? `?month=${encodeURIComponent(month)}` : '';
-    const res = await apiFetch(`/api/courses${q}`);
+    const mainEl = q('#c-main');
+    if (mainEl) mainEl.innerHTML = '載入中...';
+
+    const qStr = month ? `?month=${encodeURIComponent(month)}` : '';
+    const res = await apiFetch(`/api/courses${qStr}`);
+    if (mySeq !== renderSeq) return;
+
+    const latestMain = q('#c-main');
+    if (!latestMain) return;
     if (!res.ok) {
-      document.getElementById('c-main').innerHTML = `<p class="msg err">${res.data?.error || '載入課程失敗'}</p>`;
+      latestMain.innerHTML = `<p class="msg err">${res.data?.error || '載入課程失敗'}</p>`;
       return;
     }
     allCourses = res.data.courses || [];
     draw();
   }
 
-  document.getElementById('c-new-btn')?.addEventListener('click', () => {
-    openAdmin(renderAdminQrPage, { mode: 'new', course: null, refreshDisplay });
+  q('#c-new-btn')?.addEventListener('click', () => {
+    openAdmin?.(renderAdminQrPage, { mode: 'new', course: null, refreshDisplay });
   });
 
-  document.getElementById('c-view-cal').addEventListener('click', () => {
+  q('#c-view-cal')?.addEventListener('click', () => {
     viewMode = 'calendar';
-    document.getElementById('c-view-cal').className = 'btn btn-sm';
-    document.getElementById('c-view-list').className = 'btn btn-sm btn-secondary';
+    const calBtn = q('#c-view-cal');
+    const listBtn = q('#c-view-list');
+    if (calBtn) calBtn.className = 'btn btn-sm';
+    if (listBtn) listBtn.className = 'btn btn-sm btn-secondary';
     draw();
   });
 
-  document.getElementById('c-view-list').addEventListener('click', () => {
+  q('#c-view-list')?.addEventListener('click', () => {
     viewMode = 'list';
-    document.getElementById('c-view-list').className = 'btn btn-sm';
-    document.getElementById('c-view-cal').className = 'btn btn-sm btn-secondary';
+    const calBtn = q('#c-view-cal');
+    const listBtn = q('#c-view-list');
+    if (listBtn) listBtn.className = 'btn btn-sm';
+    if (calBtn) calBtn.className = 'btn btn-sm btn-secondary';
     draw();
   });
 
-  document.getElementById('c-month').addEventListener('change', (e) => load(e.target.value));
-  document.getElementById('c-all-btn').addEventListener('click', () => {
-    document.getElementById('c-month').value = '';
+  q('#c-month')?.addEventListener('change', (e) => load(e.target.value));
+  q('#c-all-btn')?.addEventListener('click', () => {
+    const mEl = q('#c-month');
+    if (mEl) mEl.value = '';
     load('');
   });
-  document.getElementById('c-clear-date').addEventListener('click', () => {
+  q('#c-clear-date')?.addEventListener('click', () => {
     selectedDate = '';
     draw();
   });
-  document.getElementById('c-kw').addEventListener('input', draw);
-  document.getElementById('c-tracked').addEventListener('change', draw);
+  q('#c-kw')?.addEventListener('input', draw);
+  q('#c-tracked')?.addEventListener('change', draw);
 
   await load(currentMonth);
+
+  return () => {
+    renderSeq += 1;
+    stopCamera();
+  };
 }
