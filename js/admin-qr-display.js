@@ -42,7 +42,6 @@ export async function renderQrDisplayPane(container) {
     showAllMode = true;
   }
 
-  // 自動挑選最接近目前時間的課程
   const nowHm = getNowHmTw();
   let selectedCourseId = courses[0]?.course_id || '';
   if (!showAllMode && courses.length > 0) {
@@ -53,6 +52,7 @@ export async function renderQrDisplayPane(container) {
   let currentToken = '';
   let secondsLeft = 60;
   let timerId = null;
+  let disposed = false;
 
   function stopTimer() {
     if (timerId) {
@@ -62,7 +62,7 @@ export async function renderQrDisplayPane(container) {
   }
 
   async function refreshQr(manual = false) {
-    if (!selectedCourseId) return;
+    if (disposed || !selectedCourseId) return;
     const r = await apiFetch('/api/admin/qr/generate', {
       method: 'POST',
       body: JSON.stringify({
@@ -71,6 +71,8 @@ export async function renderQrDisplayPane(container) {
         manual
       })
     });
+    if (disposed) return;
+
     if (r.ok && r.data?.qr?.token_id) {
       currentToken = r.data.qr.token_id;
       secondsLeft = 60;
@@ -82,12 +84,14 @@ export async function renderQrDisplayPane(container) {
   }
 
   function renderQrImage() {
+    if (disposed) return;
     const imgWrap = container.querySelector('#qr-img-wrap');
     const tokenEl = container.querySelector('#qr-token-text');
     const secEl = container.querySelector('#qr-countdown');
     if (!imgWrap || !currentToken) return;
 
-    const checkinUrl = `${window.location.origin}/checkin.html?token=${encodeURIComponent(currentToken)}`;
+    const baseUrl = `${window.location.origin}${window.location.pathname}`;
+    const checkinUrl = `${baseUrl}?qr_token=${encodeURIComponent(currentToken)}`;
     const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(checkinUrl)}`;
 
     imgWrap.innerHTML = `<img src="${qrSrc}" alt="簽到 QR Code" style="width:280px; height:280px; border:1px solid var(--border); border-radius:12px; padding:10px; background:#fff;" />`;
@@ -98,11 +102,15 @@ export async function renderQrDisplayPane(container) {
   function startCountdown() {
     stopTimer();
     timerId = setInterval(async () => {
+      if (disposed) {
+        stopTimer();
+        return;
+      }
       secondsLeft -= 1;
       const secEl = container.querySelector('#qr-countdown');
       if (secEl) secEl.textContent = `${Math.max(0, secondsLeft)} 秒`;
       if (secondsLeft <= 0) {
-        await refreshQr(false); // 被動刷新（帶 10 秒微緩衝）
+        await refreshQr(false);
       }
     }, 1000);
   }
@@ -143,7 +151,7 @@ export async function renderQrDisplayPane(container) {
     });
 
     container.querySelector('#btn-qr-manual-refresh')?.addEventListener('click', async () => {
-      await refreshQr(true); // 主動刷新（立即作廢舊條碼）
+      await refreshQr(true);
       startCountdown();
     });
   }
@@ -153,4 +161,9 @@ export async function renderQrDisplayPane(container) {
     await refreshQr(true);
     startCountdown();
   }
+
+  return () => {
+    disposed = true;
+    stopTimer();
+  };
 }
