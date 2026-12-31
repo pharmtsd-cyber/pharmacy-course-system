@@ -1,6 +1,20 @@
 import { apiFetch, downloadExcelCsv } from './api.js';
 
+function esc(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
 export async function renderStatsPage(container, { user }) {
+  let renderSeq = 0;
+  const q = (sel) => container.querySelector(sel);
+
+  const safeName = esc(user?.name || '');
+  const safeUserId = esc(user?.user_id || '');
+
   container.innerHTML = `
     <section class="card no-print">
       <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
@@ -25,7 +39,7 @@ export async function renderStatsPage(container, { user }) {
     </section>
 
     <section class="card">
-      <h2 style="margin-top:0;">個人學習護照與達成率 — ${user.name}（${user.user_id}）</h2>
+      <h2 style="margin-top:0;">個人學習護照與達成率 — ${safeName}（${safeUserId}）</h2>
       <div id="st-kpi" class="grid-2">載入中...</div>
       <h3 style="margin:18px 0 8px;">積點分類統計</h3>
       <div id="st-credit" class="table-scroll"></div>
@@ -35,18 +49,28 @@ export async function renderStatsPage(container, { user }) {
   `;
 
   async function load() {
-    const y = document.getElementById('st-year').value.trim() || '2026';
-    const sm = document.getElementById('st-sm').value;
-    const em = document.getElementById('st-em').value;
-    document.getElementById('st-kpi').innerHTML = '<div style="color:var(--muted);">載入中...</div>';
+    const mySeq = ++renderSeq;
+    const y = (q('#st-year')?.value || '').trim() || '2026';
+    const sm = q('#st-sm')?.value || '01';
+    const em = q('#st-em')?.value || '12';
+
+    const kpiEl = q('#st-kpi');
+    if (kpiEl) kpiEl.innerHTML = '<div style="color:var(--muted);">載入中...</div>';
 
     const res = await apiFetch(
-      `/api/stats/me?user_id=${encodeURIComponent(user.user_id)}&year=${encodeURIComponent(y)}&start_month=${sm}&end_month=${em}`
+      `/api/stats/me?user_id=${encodeURIComponent(user?.user_id || '')}&year=${encodeURIComponent(y)}&start_month=${encodeURIComponent(sm)}&end_month=${encodeURIComponent(em)}`
     );
 
+    if (mySeq !== renderSeq) return;
+
+    const latestKpi = q('#st-kpi');
+    const latestCredit = q('#st-credit');
+    const latestTable = q('#st-table');
+    if (!latestKpi || !latestCredit || !latestTable) return;
+
     if (!res.ok || !res.data?.stats?.summary) {
-      document.getElementById('st-kpi').innerHTML =
-        `<div class="msg err">${res.data?.error || '無法取得統計資料，請重新登入或檢查 API 連線'}</div>`;
+      latestKpi.innerHTML =
+        `<div class="msg err">${esc(res.data?.error || '無法取得統計資料，請重新登入或檢查 API 連線')}</div>`;
       return;
     }
 
@@ -54,69 +78,86 @@ export async function renderStatsPage(container, { user }) {
     const credits = res.data.stats.credit_summary || [];
     const rows = res.data.stats.courses || [];
 
-    document.getElementById('st-kpi').innerHTML = `
+    latestKpi.innerHTML = `
       <div style="border:1px solid var(--border); border-radius:10px; padding:12px;">
         <div style="color:var(--muted); font-size:0.86rem;">完成課程數達成率</div>
-        <div style="font-size:1.5rem; font-weight:800; color:var(--primary-dark);">${s.course_achievement_pct ?? 0}%</div>
-        <div style="font-size:0.85rem;">已上 ${s.attended_courses ?? 0} / 共 ${s.total_annual_courses ?? 0} 堂（待覆核 ${s.pending_courses ?? 0}）</div>
+        <div style="font-size:1.5rem; font-weight:800; color:var(--primary-dark);">${esc(s.course_achievement_pct ?? 0)}%</div>
+        <div style="font-size:0.85rem;">已上 ${esc(s.attended_courses ?? 0)} / 共 ${esc(s.total_annual_courses ?? 0)} 堂（待覆核 ${esc(s.pending_courses ?? 0)}）</div>
       </div>
       <div style="border:1px solid var(--border); border-radius:10px; padding:12px;">
         <div style="color:var(--muted); font-size:0.86rem;">累計上課時數達成率</div>
-        <div style="font-size:1.5rem; font-weight:800; color:var(--primary-dark);">${s.hour_achievement_pct ?? 0}%</div>
-        <div style="font-size:0.85rem;">已上 ${s.earned_hours ?? 0} / 共 ${s.total_annual_hours ?? 0} 小時</div>
+        <div style="font-size:1.5rem; font-weight:800; color:var(--primary-dark);">${esc(s.hour_achievement_pct ?? 0)}%</div>
+        <div style="font-size:0.85rem;">已上 ${esc(s.earned_hours ?? 0)} / 共 ${esc(s.total_annual_hours ?? 0)} 小時</div>
       </div>
       <div style="border:1px solid var(--border); border-radius:10px; padding:12px;">
         <div style="color:var(--muted); font-size:0.86rem;">追蹤課程達成率</div>
-        <div style="font-size:1.5rem; font-weight:800; color:var(--primary-dark);">${s.bookmark_achievement_pct ?? 0}%</div>
-        <div style="font-size:0.85rem;">已完成 ${s.bookmarked_attended ?? 0} / 追蹤 ${s.bookmarked_total ?? 0} 堂</div>
+        <div style="font-size:1.5rem; font-weight:800; color:var(--primary-dark);">${esc(s.bookmark_achievement_pct ?? 0)}%</div>
+        <div style="font-size:0.85rem;">已完成 ${esc(s.bookmarked_attended ?? 0)} / 追蹤 ${esc(s.bookmarked_total ?? 0)} 堂</div>
       </div>
     `;
 
-    document.getElementById('st-credit').innerHTML = `
+    latestCredit.innerHTML = `
       <table>
         <thead><tr><th>積點類別</th><th>總堂數</th><th>已上</th><th>未上</th><th>取得時數（小時）</th></tr></thead>
         <tbody>
           ${credits.map((c) => `
             <tr>
-              <td>${c.credit_name}</td>
-              <td>${c.total_courses}</td>
-              <td>${c.attended_courses}</td>
-              <td>${c.unattended_courses}</td>
-              <td>${c.earned_hours}</td>
+              <td>${esc(c.credit_name)}</td>
+              <td>${esc(c.total_courses)}</td>
+              <td>${esc(c.attended_courses)}</td>
+              <td>${esc(c.unattended_courses)}</td>
+              <td>${esc(c.earned_hours)}</td>
             </tr>
           `).join('') || '<tr><td colspan="5">無資料</td></tr>'}
         </tbody>
       </table>
     `;
 
-    document.getElementById('st-table').innerHTML = `
+    latestTable.innerHTML = `
       <table>
         <thead><tr><th>狀態</th><th>日期</th><th>課程名稱</th><th>積點類別</th><th>時數</th><th>講師</th></tr></thead>
         <tbody>
-          ${rows.map((c) => `
-            <tr>
-              <td>${c.attended_status === 'attended' ? '已上' : (c.attended_status === 'pending' ? '待覆核' : '未上')}</td>
-              <td>${c.course_date} ${c.start_time}</td>
-              <td>${c.course_name}</td>
-              <td>${c.credit_name || '-'}</td>
-              <td>${c.duration_minutes} 分</td>
-              <td>${c.instructor || '-'}</td>
-            </tr>
-          `).join('') || '<tr><td colspan="6">無資料</td></tr>'}
+          ${rows.map((c) => {
+            const stText = c.attended_status === 'attended'
+              ? '已上'
+              : (c.attended_status === 'pending' ? '待覆核' : '未上');
+            return `
+              <tr>
+                <td>${esc(stText)}</td>
+                <td>${esc(c.course_date)} ${esc(c.start_time)}</td>
+                <td>${esc(c.course_name)}</td>
+                <td>${esc(c.credit_name || '-')}</td>
+                <td>${esc(c.duration_minutes)} 分</td>
+                <td>${esc(c.instructor || '-')}</td>
+              </tr>
+            `;
+          }).join('') || '<tr><td colspan="6">無資料</td></tr>'}
         </tbody>
       </table>
     `;
   }
 
-  document.getElementById('st-query').addEventListener('click', load);
-  document.getElementById('st-print').addEventListener('click', () => window.print());
-  document.getElementById('st-csv').addEventListener('click', async () => {
-    const y = document.getElementById('st-year').value.trim() || '2026';
-    const sm = document.getElementById('st-sm').value;
-    const em = document.getElementById('st-em').value;
-    const res = await apiFetch(`/api/me/passport?year=${encodeURIComponent(y)}&start_month=${sm}&end_month=${em}`);
-    if (res.ok) downloadExcelCsv(`my_records_${user.user_id}.csv`, res.data.records || [], ['checkin_time', 'checkout_time', 'reviewed_at']);
+  q('#st-query')?.addEventListener('click', load);
+  q('#st-print')?.addEventListener('click', () => window.print());
+  q('#st-csv')?.addEventListener('click', async () => {
+    const y = (q('#st-year')?.value || '').trim() || '2026';
+    const sm = q('#st-sm')?.value || '01';
+    const em = q('#st-em')?.value || '12';
+    const res = await apiFetch(
+      `/api/me/passport?year=${encodeURIComponent(y)}&start_month=${encodeURIComponent(sm)}&end_month=${encodeURIComponent(em)}`
+    );
+    if (res.ok) {
+      downloadExcelCsv(
+        `my_records_${user?.user_id || 'me'}.csv`,
+        res.data?.records || [],
+        ['checkin_time', 'checkout_time', 'reviewed_at']
+      );
+    }
   });
 
   await load();
+
+  return () => {
+    renderSeq += 1;
+  };
 }
