@@ -21,14 +21,14 @@
       <form id="login-form">
         <div class="form-group">
           <label for="login-uid">員工編號</label>
-          <input id="login-uid" type="text" required placeholder="請輸入員工編號" />
+          <input id="login-uid" type="text" required autocomplete="username" placeholder="請輸入員工編號" />
         </div>
         <div class="form-group">
           <label for="login-pwd">密碼</label>
-          <input id="login-pwd" type="password" required placeholder="請輸入密碼" />
+          <input id="login-pwd" type="password" required autocomplete="current-password" placeholder="請輸入密碼" />
         </div>
         <button type="submit" class="btn" style="width:100%;">登入系統</button>
-        <div id="login-error" class="msg err"></div>
+        <div id="login-error" class="msg err" role="alert" aria-live="polite"></div>
       </form>
     </section>
   </div>
