@@ -1,41 +1,66 @@
 import { apiFetch } from './api.js';
 
-export async function renderCheckinPage(container, { user }) {
-  let coords = null;
-  let mode = 'gps'; // 'gps' | 'remote'
+function esc(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function extractTokenFromScanText(raw) {
+  const txt = String(raw || '').trim();
+  if (!txt) return '';
+  try {
+    const u = new URL(txt);
+    return (u.searchParams.get('qr_token') || u.searchParams.get('token') || txt).trim();
+  } catch {
+    const m = txt.match(/(?:qr_token|token)=([^&\s]+)/i);
+    return m ? decodeURIComponent(m[1]).trim() : txt;
+  }
+}
+
+export async function renderCheckinPage(container, { user, refreshDisplay }) {
   let courses = [];
+  let stream = null;
+  let scanRafId = null;
+  let submitting = false;
+
+  const q = (sel) => container.querySelector(sel);
+
+  function stopCamera() {
+    if (scanRafId) {
+      cancelAnimationFrame(scanRafId);
+      scanRafId = null;
+    }
+    if (stream) {
+      stream.getTracks().forEach((t) => t.stop());
+      stream = null;
+    }
+  }
 
   container.innerHTML = `
-    <section class="card" style="max-width:740px; margin:0 auto;">
-      <h2 style="margin-top:0;">課程簽到（${user.name}）</h2>
-
-      <div style="display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap;">
-        <button type="button" id="ck-mode-gps" class="btn btn-sm">📍 定位打卡</button>
-        <button type="button" id="ck-mode-remote" class="btn btn-sm btn-secondary">🌐 遠端打卡</button>
-      </div>
+    <section class="card" style="max-width:640px; margin:0 auto;">
+      <h2 style="margin-top:0;">課程簽到</h2>
 
       <div class="form-group">
         <label for="ck-course-select">選擇課程</label>
-        <select id="ck-course-select"><option value="">載入課程中...</option></select>
+        <select id="ck-course-select"><option value="">載入中...</option></select>
       </div>
 
-      <!-- 定位打卡 -->
-      <div id="ck-panel-gps">
-        <div id="ck-gps-status" style="font-size:0.9rem; margin-bottom:10px; color:var(--muted);">尚未取得 GPS 定位</div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button type="button" id="ck-get-gps" class="btn btn-sm btn-secondary">取得目前位置</button>
-          <button type="button" id="ck-submit-gps" class="btn btn-sm btn-success">送出定位打卡</button>
-        </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+        <button type="button" id="ck-scan-btn" class="btn btn-sm" style="flex:1 1 120px;">掃描 QR Code</button>
+        <button type="button" id="ck-duty-btn" class="btn btn-sm btn-secondary" style="flex:1 1 100px;">值班打卡</button>
+        <button type="button" id="ck-remote-btn" class="btn btn-sm btn-secondary" style="flex:1 1 100px;">遠端打卡</button>
       </div>
 
-      <!-- 遠端打卡 -->
-      <div id="ck-panel-remote" class="hidden">
-        <div class="form-group">
-          <label for="ck-remote-reason">遠端打卡說明 / 事由（選填）</label>
-          <input id="ck-remote-reason" type="text" placeholder="例如：支援院外／居家／會議" />
-        </div>
+      <div id="ck-scanner-box" class="hidden" style="background:#f8fafc; border:1px solid var(--border); border-radius:8px; padding:10px; margin-bottom:10px;">
+        <div id="ck-scan-status" style="font-size:0.82rem; color:var(--muted); margin-bottom:8px;"></div>
+        <video id="ck-video" playsinline muted style="width:100%; max-height:220px; border-radius:8px; background:#000; margin-bottom:8px;"></video>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button type="button" id="ck-submit-remote" class="btn btn-sm">送出遠端打卡</button>
+          <input id="ck-manual-token" type="text" placeholder="貼上或輸入 QR 驗證碼或網址" style="flex:1; min-width:170px;" />
+          <button type="button" id="ck-submit-token" class="btn btn-sm btn-success">確認簽到</button>
+          <button type="button" id="ck-stop-cam" class="btn btn-sm btn-secondary">關閉鏡頭</button>
         </div>
       </div>
 
@@ -44,101 +69,128 @@ export async function renderCheckinPage(container, { user }) {
   `;
 
   function showMsg(type, text) {
-    const el = document.getElementById('ck-msg');
+    const el = q('#ck-msg');
+    if (!el) return;
     el.className = `msg ${type}`;
     el.textContent = text;
     el.classList.remove('hidden');
   }
 
-  function fetchLocation() {
-    const statusEl = document.getElementById('ck-gps-status');
-    statusEl.textContent = '正在取得 GPS 定位，請允許位置權限...';
-    if (!navigator.geolocation) {
-      statusEl.textContent = '此裝置或瀏覽器不支援定位功能';
+  async function submitCheckin(payload) {
+    if (submitting) return;
+    submitting = true;
+    showMsg('', '打卡處理中...');
+    try {
+      const res = await apiFetch('/api/checkin', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) {
+        showMsg('err', res.data?.error || '打卡失敗');
+        return;
+      }
+      alert(res.data?.message || '打卡完成');
+      if (typeof refreshDisplay === 'function') await refreshDisplay();
+    } finally {
+      submitting = false;
+    }
+  }
+
+  async function startCameraScanner(courseId) {
+    const scannerBox = q('#ck-scanner-box');
+    const videoEl = q('#ck-video');
+    const statusEl = q('#ck-scan-status');
+    if (!scannerBox || !videoEl) return;
+
+    scannerBox.classList.remove('hidden');
+    stopCamera();
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      if (statusEl) statusEl.textContent = '請直接輸入或貼上 QR 驗證碼';
       return;
     }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        coords = {
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          accuracy: pos.coords.accuracy || 0
-        };
-        statusEl.textContent = `已取得座標 (${coords.lat.toFixed(6)}, ${coords.lng.toFixed(6)})，精度約 ${Math.round(coords.accuracy)} 公尺`;
-      },
-      (err) => {
-        coords = null;
-        statusEl.textContent = `定位失敗：${err.message || '請確認已開啟定位權限'}`;
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
+
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      videoEl.srcObject = stream;
+      await videoEl.play();
+
+      const hasDetector = typeof window.BarcodeDetector === 'function';
+      const detector = hasDetector ? new window.BarcodeDetector({ formats: ['qr_code'] }) : null;
+
+      if (!detector) {
+        if (statusEl) statusEl.textContent = '請掃描後貼上驗證碼或網址';
+        return;
+      }
+      if (statusEl) statusEl.textContent = '掃描中...';
+
+      const tick = async () => {
+        if (!stream || videoEl.readyState < 2) {
+          scanRafId = requestAnimationFrame(tick);
+          return;
+        }
+        try {
+          const codes = await detector.detect(videoEl);
+          if (codes && codes.length > 0) {
+            const token = extractTokenFromScanText(codes[0].rawValue || '');
+            if (token) {
+              stopCamera();
+              await submitCheckin({ course_id: courseId, checkin_type: 'onsite', qr_token: token });
+              return;
+            }
+          }
+        } catch {}
+        scanRafId = requestAnimationFrame(tick);
+      };
+      scanRafId = requestAnimationFrame(tick);
+    } catch {
+      if (statusEl) statusEl.textContent = '無法啟動相機，請改用輸入或貼上 QR 驗證碼';
+    }
   }
 
-  function setMode(nextMode) {
-    mode = nextMode;
-    document.getElementById('ck-mode-gps').className = nextMode === 'gps' ? 'btn btn-sm' : 'btn btn-sm btn-secondary';
-    document.getElementById('ck-mode-remote').className = nextMode === 'remote' ? 'btn btn-sm' : 'btn btn-sm btn-secondary';
-    document.getElementById('ck-panel-gps').classList.toggle('hidden', nextMode !== 'gps');
-    document.getElementById('ck-panel-remote').classList.toggle('hidden', nextMode !== 'remote');
-    if (nextMode === 'gps' && !coords) fetchLocation();
-  }
-
-  document.getElementById('ck-mode-gps').addEventListener('click', () => setMode('gps'));
-  document.getElementById('ck-mode-remote').addEventListener('click', () => setMode('remote'));
-  document.getElementById('ck-get-gps').addEventListener('click', fetchLocation);
-
-  document.getElementById('ck-submit-gps').addEventListener('click', async () => {
-    const course_id = document.getElementById('ck-course-select').value;
-    if (!course_id) return showMsg('err', '請先選擇課程');
-    if (!coords) return showMsg('err', '請先取得 GPS 定位');
-
-    const btn = document.getElementById('ck-submit-gps');
-    btn.disabled = true;
-    try {
-      const res = await apiFetch('/api/checkin', {
-        method: 'POST',
-        body: JSON.stringify({
-          course_id,
-          checkin_type: 'onsite',
-          lat: coords.lat,
-          lng: coords.lng,
-          target_user_id: user.user_id
-        })
-      });
-      showMsg(res.ok ? 'ok' : 'err', res.ok ? (res.data?.message || '定位打卡成功') : (res.data?.error || '打卡失敗'));
-    } finally {
-      btn.disabled = false;
-    }
+  q('#ck-scan-btn')?.addEventListener('click', () => {
+    const cid = q('#ck-course-select')?.value || '';
+    startCameraScanner(cid);
   });
 
-  document.getElementById('ck-submit-remote').addEventListener('click', async () => {
-    const course_id = document.getElementById('ck-course-select').value;
-    if (!course_id) return showMsg('err', '請先選擇課程');
-
-    const btn = document.getElementById('ck-submit-remote');
-    btn.disabled = true;
-    try {
-      const res = await apiFetch('/api/checkin', {
-        method: 'POST',
-        body: JSON.stringify({
-          course_id,
-          checkin_type: 'remote',
-          note: document.getElementById('ck-remote-reason').value.trim(),
-          target_user_id: user.user_id
-        })
-      });
-      showMsg(res.ok ? 'ok' : 'err', res.ok ? (res.data?.message || '遠端打卡已送出') : (res.data?.error || '打卡失敗'));
-    } finally {
-      btn.disabled = false;
-    }
+  q('#ck-stop-cam')?.addEventListener('click', () => {
+    stopCamera();
+    q('#ck-scanner-box')?.classList.add('hidden');
   });
 
-  const cRes = await apiFetch('/api/courses');
+  q('#ck-submit-token')?.addEventListener('click', async () => {
+    const cid = q('#ck-course-select')?.value || '';
+    const token = extractTokenFromScanText(q('#ck-manual-token')?.value || '');
+    if (!token) return showMsg('err', '請先掃描或輸入 QR 驗證碼');
+    await submitCheckin({ course_id: cid, checkin_type: 'onsite', qr_token: token });
+  });
+
+  q('#ck-duty-btn')?.addEventListener('click', async () => {
+    const cid = q('#ck-course-select')?.value || '';
+    if (!cid) return showMsg('err', '請先選擇課程');
+    const c = courses.find((x) => x.course_id === cid);
+    if (!confirm(`確定送出「${c?.course_name || cid}」值班打卡？`)) return;
+    await submitCheckin({ course_id: cid, checkin_type: 'duty_remote' });
+  });
+
+  q('#ck-remote-btn')?.addEventListener('click', async () => {
+    const cid = q('#ck-course-select')?.value || '';
+    if (!cid) return showMsg('err', '請先選擇課程');
+    const c = courses.find((x) => x.course_id === cid);
+    if (!confirm(`確定送出「${c?.course_name || cid}」遠端打卡？`)) return;
+    await submitCheckin({ course_id: cid, checkin_type: 'remote' });
+  });
+
+  const cRes = await apiFetch(`/api/courses?_t=${Date.now()}`);
   courses = cRes.ok ? (cRes.data?.courses || []) : [];
-  const sel = document.getElementById('ck-course-select');
-  sel.innerHTML = courses.length
-    ? courses.map((c) => `<option value="${c.course_id}">${c.course_date || ''} ${c.start_time || ''}｜${c.course_name}</option>`).join('')
-    : '<option value="">目前無可簽到課程</option>';
+  const sel = q('#ck-course-select');
+  if (sel) {
+    sel.innerHTML = courses.length
+      ? courses.map((c) => `<option value="${esc(c.course_id)}">${esc(c.course_date || '')} ${esc(c.start_time || '')}｜${esc(c.course_name)}</option>`).join('')
+      : '<option value="">目前無可簽到課程</option>';
+  }
 
-  fetchLocation();
+  return () => {
+    stopCamera();
+  };
 }
