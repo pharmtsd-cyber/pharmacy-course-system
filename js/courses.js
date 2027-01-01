@@ -56,11 +56,17 @@ function renderCheckinStatusBadge(c) {
 
 export async function renderCoursesPage(container, { user, realUser, canMaintain, openAdmin, refreshDisplay }) {
   const now = new Date();
-  let currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  let viewMode = 'calendar';
+  const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+
+  // 預設：列表模式；區間為 本月 ～ 下下個月（共 3 個月）
+  let viewMode = 'list';
+  let currentMonth = thisMonth;
+  let rangeStartMonth = thisMonth;
+  let rangeEndMonth = shiftMonthStr(thisMonth, 2);
   let selectedDate = '';
   let allCourses = [];
   const allowEdit = Boolean(canMaintain || hasEduOrAdminRole(realUser) || hasEduOrAdminRole(user));
+  const isMobile = () => window.matchMedia('(max-width: 768px)').matches;
 
   let renderSeq = 0;
   let stream = null;
@@ -82,25 +88,38 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
 
   container.innerHTML = `
     <section class="card">
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
-        <h2 style="margin:0;">課程行事曆與清單</h2>
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+        <h2 style="margin:0;">課程行事曆</h2>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           ${allowEdit ? `<button type="button" id="c-new-btn" class="btn btn-sm desktop-only">＋ 新增課程</button>` : ''}
-          <button type="button" id="c-view-cal" class="btn btn-sm" style="min-height:36px;">月曆格子</button>
-          <button type="button" id="c-view-list" class="btn btn-sm btn-secondary" style="min-height:36px;">課程列表</button>
+          <button type="button" id="c-view-list" class="btn btn-sm" style="min-height:36px;">課程列表</button>
+          <button type="button" id="c-view-cal" class="btn btn-sm btn-secondary" style="min-height:36px;">月曆格子</button>
         </div>
       </div>
 
-      <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:14px;">
-        <button type="button" id="c-prev-month" class="btn btn-sm btn-secondary" style="min-height:36px; padding:4px 10px;" title="上個月">◀</button>
+      <!-- 列表模式：區間切換 -->
+      <div id="c-range-bar" style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:12px;">
+        <input id="c-start-month" type="month" value="${rangeStartMonth}" style="width:auto; min-height:36px;" />
+        <span>～</span>
+        <input id="c-end-month" type="month" value="${rangeEndMonth}" style="width:auto; min-height:36px;" />
+        <button type="button" id="c-range-query" class="btn btn-sm" style="min-height:36px;">查詢區間</button>
+        <button type="button" id="c-all-btn" class="btn btn-sm btn-secondary" style="min-height:36px;">全部</button>
+      </div>
+
+      <!-- 月曆模式：單月切換 -->
+      <div id="c-month-bar" class="hidden" style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:12px;">
+        <button type="button" id="c-prev-month" class="btn btn-sm btn-secondary" style="min-height:36px; padding:4px 10px;">◀</button>
         <input id="c-month" type="month" value="${currentMonth}" style="width:auto; min-height:36px;" />
-        <button type="button" id="c-next-month" class="btn btn-sm btn-secondary" style="min-height:36px; padding:4px 10px;" title="下個月">▶</button>
-        <button type="button" id="c-all-btn" class="btn btn-sm btn-secondary" style="min-height:36px;">全部課程</button>
-        <input id="c-kw" type="text" placeholder="搜尋課名、講師、地點..." style="width:200px; min-height:36px;" />
-        <label style="display:flex; align-items:center; gap:5px; margin:0; font-size:0.9rem; min-height:36px;">
+        <button type="button" id="c-next-month" class="btn btn-sm btn-secondary" style="min-height:36px; padding:4px 10px;">▶</button>
+        <button type="button" id="c-clear-date" class="btn btn-sm btn-secondary hidden" style="min-height:36px;">清除日期</button>
+      </div>
+
+      <!-- 搜尋與追蹤（手機版可保持精簡單行） -->
+      <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:12px;">
+        <input id="c-kw" type="text" placeholder="搜尋課名、講師、地點..." style="flex:1; min-width:160px; min-height:36px;" />
+        <label style="display:flex; align-items:center; gap:5px; margin:0; font-size:0.88rem; min-height:36px; white-space:nowrap;">
           <input id="c-tracked" type="checkbox" style="width:18px; height:18px;" /> 只看追蹤
         </label>
-        <button type="button" id="c-clear-date" class="btn btn-sm btn-secondary hidden" style="min-height:36px;">清除日期篩選</button>
       </div>
 
       <div id="c-main">載入中...</div>
@@ -183,9 +202,7 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
     }
 
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' }
-      });
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
       videoEl.srcObject = stream;
       await videoEl.play();
 
@@ -196,7 +213,6 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
         if (statusEl) statusEl.textContent = '相機已開啟（若無法自動辨識，請掃描後貼上驗證碼或網址）';
         return;
       }
-
       if (statusEl) statusEl.textContent = '請將鏡頭對準現場最新 QR Code...';
 
       const tick = async () => {
@@ -210,18 +226,13 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
             const token = extractTokenFromScanText(codes[0].rawValue || '');
             if (token) {
               stopCamera();
-              await submitCourseCheckin({
-                course_id: courseId,
-                checkin_type: 'onsite',
-                qr_token: token
-              });
+              await submitCourseCheckin({ course_id: courseId, checkin_type: 'onsite', qr_token: token });
               return;
             }
           }
         } catch {}
         scanRafId = requestAnimationFrame(tick);
       };
-
       scanRafId = requestAnimationFrame(tick);
     } catch {
       if (statusEl) statusEl.textContent = '無法啟動相機權限，請改用下方輸入／貼上 QR 驗證碼';
@@ -239,7 +250,7 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
     titleEl.textContent = c.course_name || '課程詳情';
     const links = [];
     if (c.attachment_url) {
-      links.push(`<a href="${resolveFileUrl(c.attachment_url)}" target="_blank" rel="noopener" class="btn btn-sm btn-secondary">課程附件／講義</a>`);
+      links.push(`<a href="${resolveFileUrl(c.attachment_url)}" target="_blank" rel="noopener" class="btn btn-sm btn-secondary">課程附件</a>`);
     }
     if (c.survey_url) {
       links.push(`<a href="${c.survey_url}" target="_blank" rel="noopener" class="btn btn-sm btn-secondary">課後問卷</a>`);
@@ -255,7 +266,6 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
       <div><strong>授課講師：</strong>${c.instructor || '未定'}</div>
       <div><strong>上課地點：</strong>${c.location_name || c.location_code || '未定'}</div>
       <div><strong>課程類別：</strong>${c.category_name || c.course_category || '未分類'}｜<strong>積點：</strong>${c.credit_name || c.credit_code || '無'}</div>
-      <div><strong>簽到方式：</strong>掃描 QR Code ＋ 值班打卡${c.allow_remote ? (c.remote_window_open ? ' ＋ 遠端打卡（開放中）' : ' ＋ 遠端打卡') : ''}${c.need_checkout ? '｜需簽退' : ''}</div>
       ${c.description ? `<div style="margin-top:10px; background:#f8fafc; padding:10px; border-radius:8px; white-space:pre-line;">${c.description}</div>` : ''}
       ${c.note ? `<div style="margin-top:8px; color:var(--muted); font-size:0.86rem;">備註：${c.note}</div>` : ''}
     `;
@@ -263,18 +273,18 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
     checkinAreaEl.innerHTML = `
       <div style="font-size:0.9rem; font-weight:700;">課程打卡</div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
-        <button type="button" id="cm-scan-qr-btn" class="btn btn-sm" style="min-height:38px;">掃描 QR Code</button>
-        <button type="button" id="cm-duty-btn" class="btn btn-sm btn-secondary" style="min-height:38px;">值班打卡</button>
-        ${c.allow_remote ? `<button type="button" id="cm-remote-btn" class="btn btn-sm btn-secondary" style="min-height:38px;">遠端打卡</button>` : ''}
+        <button type="button" id="cm-scan-qr-btn" class="btn btn-sm" style="min-height:40px; flex:1 1 120px;">掃描 QR Code</button>
+        <button type="button" id="cm-duty-btn" class="btn btn-sm btn-secondary" style="min-height:40px; flex:1 1 100px;">值班打卡</button>
+        ${c.allow_remote ? `<button type="button" id="cm-remote-btn" class="btn btn-sm btn-secondary" style="min-height:40px; flex:1 1 100px;">遠端打卡</button>` : ''}
       </div>
 
       <div id="cm-scanner-box" class="hidden" style="background:#f8fafc; border:1px solid var(--border); border-radius:8px; padding:10px;">
         <div id="cm-scan-status" style="font-size:0.8rem; color:var(--muted); margin-bottom:8px;"></div>
         <video id="cm-video" playsinline muted style="width:100%; max-height:220px; border-radius:8px; background:#000; margin-bottom:8px;"></video>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <input id="cm-manual-token" type="text" placeholder="或貼上 / 輸入 QR 驗證碼或網址" style="flex:1; min-width:170px; padding:6px 9px; font-size:0.84rem; min-height:36px;" />
-          <button type="button" id="cm-submit-token-btn" class="btn btn-sm btn-success" style="min-height:36px;">確認簽到</button>
-          <button type="button" id="cm-stop-cam-btn" class="btn btn-sm btn-secondary" style="min-height:36px;">關閉鏡頭</button>
+          <input id="cm-manual-token" type="text" placeholder="或貼上 QR 驗證碼或網址" style="flex:1; min-width:170px; padding:6px 9px; font-size:0.84rem; min-height:38px;" />
+          <button type="button" id="cm-submit-token-btn" class="btn btn-sm btn-success" style="min-height:38px;">確認簽到</button>
+          <button type="button" id="cm-stop-cam-btn" class="btn btn-sm btn-secondary" style="min-height:38px;">關閉鏡頭</button>
         </div>
       </div>
 
@@ -282,11 +292,11 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
     `;
 
     actionsEl.innerHTML = `
-      <button type="button" id="cm-bm-btn" class="btn btn-sm ${c.is_bookmarked ? 'btn-success' : 'btn-secondary'}" style="min-height:36px;">
+      <button type="button" id="cm-bm-btn" class="btn btn-sm ${c.is_bookmarked ? 'btn-success' : 'btn-secondary'}" style="min-height:38px;">
         ${c.is_bookmarked ? '★ 已追蹤' : '☆ 加入追蹤'}
       </button>
-      ${allowEdit ? `<button type="button" id="cm-edit-btn" class="btn btn-sm btn-secondary desktop-only" style="min-height:36px;">編輯課程</button>` : ''}
-      ${allowEdit ? `<button type="button" id="cm-del-btn" class="btn btn-sm btn-danger desktop-only" style="min-height:36px;">刪除課程</button>` : ''}
+      ${allowEdit ? `<button type="button" id="cm-edit-btn" class="btn btn-sm btn-secondary desktop-only" style="min-height:38px;">編輯課程</button>` : ''}
+      ${allowEdit ? `<button type="button" id="cm-del-btn" class="btn btn-sm btn-danger desktop-only" style="min-height:38px;">刪除課程</button>` : ''}
       ${links.join('')}
     `;
 
@@ -297,8 +307,7 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
     });
 
     q('#cm-submit-token-btn')?.addEventListener('click', async () => {
-      const raw = q('#cm-manual-token')?.value || '';
-      const token = extractTokenFromScanText(raw);
+      const token = extractTokenFromScanText(q('#cm-manual-token')?.value || '');
       if (!token) {
         const msgEl = q('#cm-checkin-msg');
         if (msgEl) {
@@ -307,27 +316,17 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
         }
         return;
       }
-      await submitCourseCheckin({
-        course_id: c.course_id,
-        checkin_type: 'onsite',
-        qr_token: token
-      });
+      await submitCourseCheckin({ course_id: c.course_id, checkin_type: 'onsite', qr_token: token });
     });
 
     q('#cm-duty-btn')?.addEventListener('click', async () => {
       if (!confirm(`確定要送出「${c.course_name}」的值班打卡嗎？送出後將由教育組人工審核。`)) return;
-      await submitCourseCheckin({
-        course_id: c.course_id,
-        checkin_type: 'duty_remote'
-      });
+      await submitCourseCheckin({ course_id: c.course_id, checkin_type: 'duty_remote' });
     });
 
     q('#cm-remote-btn')?.addEventListener('click', async () => {
       if (!confirm(`確定要送出「${c.course_name}」的遠端打卡嗎？送出後將由教育組人工審核。`)) return;
-      await submitCourseCheckin({
-        course_id: c.course_id,
-        checkin_type: 'remote'
-      });
+      await submitCourseCheckin({ course_id: c.course_id, checkin_type: 'remote' });
     });
 
     q('#cm-bm-btn')?.addEventListener('click', async () => {
@@ -363,20 +362,22 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
   function getFilteredCourses() {
     const onlyTracked = Boolean(q('#c-tracked')?.checked);
     const kw = (q('#c-kw')?.value || '').trim().toLowerCase();
-    return allCourses.filter((c) => {
-      if (selectedDate && c.course_date !== selectedDate) return false;
-      if (onlyTracked && !c.is_bookmarked) return false;
-      if (kw) {
-        const hay = `${c.course_name || ''} ${c.instructor || ''} ${c.location_name || ''} ${c.location_code || ''}`.toLowerCase();
-        if (!hay.includes(kw)) return false;
-      }
-      return true;
-    });
+    return allCourses
+      .filter((c) => {
+        if (selectedDate && c.course_date !== selectedDate) return false;
+        if (onlyTracked && !c.is_bookmarked) return false;
+        if (kw) {
+          const hay = `${c.course_name || ''} ${c.instructor || ''} ${c.location_name || ''} ${c.location_code || ''}`.toLowerCase();
+          if (!hay.includes(kw)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => `${a.course_date || ''} ${a.start_time || ''}`.localeCompare(`${b.course_date || ''} ${b.start_time || ''}`));
   }
 
   function renderCalendarGrid(list) {
     if (!currentMonth) {
-      return `<p style="color:var(--muted);">目前顯示「全部課程」，請選擇特定月份或按左右箭頭檢視月曆格子，或切換至「課程列表」。</p>${renderListView(list)}`;
+      return renderListView(list);
     }
     const [yStr, mStr] = currentMonth.split('-');
     const year = Number(yStr);
@@ -436,6 +437,23 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
     if (!list.length) {
       return '<p style="color:var(--muted); text-align:center; padding:20px;">目前沒有符合條件的課程</p>';
     }
+
+    const mobileMode = isMobile();
+
+    if (mobileMode) {
+      // 手機版精簡模式：單欄卡片，只呈現 日期時間、課名、打卡狀態
+      return list.map((c) => `
+        <div data-open-cid="${c.course_id}" style="border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-bottom:10px; background:#fff; cursor:pointer; display:flex; flex-direction:column; gap:6px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <span style="font-size:0.82rem; color:var(--muted); font-weight:600;">${c.course_date || ''} ${c.start_time || ''}-${c.end_time || ''}</span>
+            ${renderCheckinStatusBadge(c)}
+          </div>
+          <div style="font-weight:700; font-size:1.02rem; color:var(--text);">${c.is_bookmarked ? '★ ' : ''}${c.course_name}</div>
+        </div>
+      `).join('');
+    }
+
+    // 桌機／平板版完整列表
     return list.map((c) => `
       <div style="border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-bottom:10px; display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; align-items:center;">
         <div>
@@ -448,18 +466,29 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
           <div style="font-size:0.86rem; color:var(--muted);">地點：${c.location_name || c.location_code || '未定'}｜講師：${c.instructor || '未定'}</div>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button type="button" class="btn btn-sm btn-secondary" style="min-height:36px;" data-open-cid="${c.course_id}">詳情與打卡</button>
-          <button type="button" class="btn btn-sm ${c.is_bookmarked ? 'btn-success' : 'btn-secondary'}" style="min-height:36px;" data-bm="${c.course_id}">
+          <button type="button" class="btn btn-sm btn-secondary" data-open-cid="${c.course_id}">詳情與打卡</button>
+          <button type="button" class="btn btn-sm ${c.is_bookmarked ? 'btn-success' : 'btn-secondary'}" data-bm="${c.course_id}">
             ${c.is_bookmarked ? '★ 已追蹤' : '☆ 追蹤'}
           </button>
-          ${allowEdit ? `<button type="button" class="btn btn-sm btn-secondary desktop-only" style="min-height:36px;" data-edit-c="${c.course_id}">編輯</button>` : ''}
-          ${allowEdit ? `<button type="button" class="btn btn-sm btn-danger desktop-only" style="min-height:36px;" data-del-c="${c.course_id}">刪除</button>` : ''}
+          ${allowEdit ? `<button type="button" class="btn btn-sm btn-secondary desktop-only" data-edit-c="${c.course_id}">編輯</button>` : ''}
+          ${allowEdit ? `<button type="button" class="btn btn-sm btn-danger desktop-only" data-del-c="${c.course_id}">刪除</button>` : ''}
         </div>
       </div>
     `).join('');
   }
 
+  function syncToolbarVisibility() {
+    q('#c-range-bar')?.classList.toggle('hidden', viewMode !== 'list');
+    q('#c-month-bar')?.classList.toggle('hidden', viewMode !== 'calendar');
+
+    const calBtn = q('#c-view-cal');
+    const listBtn = q('#c-view-list');
+    if (calBtn) calBtn.className = viewMode === 'calendar' ? 'btn btn-sm' : 'btn btn-sm btn-secondary';
+    if (listBtn) listBtn.className = viewMode === 'list' ? 'btn btn-sm' : 'btn btn-sm btn-secondary';
+  }
+
   function draw() {
+    syncToolbarVisibility();
     const clearBtn = q('#c-clear-date');
     if (clearBtn) clearBtn.classList.toggle('hidden', !selectedDate);
 
@@ -501,18 +530,13 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
     });
   }
 
-  async function load(month = '') {
+  async function loadByQuery(queryStr) {
     const mySeq = ++renderSeq;
-    currentMonth = month;
     selectedDate = '';
-    const monthInput = q('#c-month');
-    if (monthInput) monthInput.value = month;
-
     const mainEl = q('#c-main');
     if (mainEl) mainEl.innerHTML = '載入中...';
 
-    const qStr = month ? `?month=${encodeURIComponent(month)}` : '';
-    const res = await apiFetch(`/api/courses${qStr}`);
+    const res = await apiFetch(`/api/courses${queryStr}`);
     if (mySeq !== renderSeq) return;
 
     const latestMain = q('#c-main');
@@ -525,55 +549,66 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
     draw();
   }
 
-  async function stepMonth(delta) {
-    const nextM = shiftMonthStr(currentMonth, delta);
-    viewMode = 'calendar';
-    const calBtn = q('#c-view-cal');
-    const listBtn = q('#c-view-list');
-    if (calBtn) calBtn.className = 'btn btn-sm';
-    if (listBtn) listBtn.className = 'btn btn-sm btn-secondary';
-    await load(nextM);
+  async function loadListRange() {
+    if (rangeStartMonth && rangeEndMonth) {
+      await loadByQuery(`?start_month=${encodeURIComponent(rangeStartMonth)}&end_month=${encodeURIComponent(rangeEndMonth)}`);
+    } else {
+      await loadByQuery('');
+    }
   }
 
-  q('#c-prev-month')?.addEventListener('click', () => stepMonth(-1));
-  q('#c-next-month')?.addEventListener('click', () => stepMonth(1));
+  async function loadMonth(month) {
+    currentMonth = month;
+    const mEl = q('#c-month');
+    if (mEl) mEl.value = month;
+    await loadByQuery(month ? `?month=${encodeURIComponent(month)}` : '');
+  }
+
+  q('#c-view-list')?.addEventListener('click', async () => {
+    viewMode = 'list';
+    syncToolbarVisibility();
+    await loadListRange();
+  });
+
+  q('#c-view-cal')?.addEventListener('click', async () => {
+    viewMode = 'calendar';
+    syncToolbarVisibility();
+    await loadMonth(currentMonth || thisMonth);
+  });
+
+  q('#c-range-query')?.addEventListener('click', async () => {
+    rangeStartMonth = q('#c-start-month')?.value || thisMonth;
+    rangeEndMonth = q('#c-end-month')?.value || shiftMonthStr(thisMonth, 2);
+    await loadListRange();
+  });
+
+  q('#c-all-btn')?.addEventListener('click', async () => {
+    rangeStartMonth = '';
+    rangeEndMonth = '';
+    const sEl = q('#c-start-month');
+    const eEl = q('#c-end-month');
+    if (sEl) sEl.value = '';
+    if (eEl) eEl.value = '';
+    await loadByQuery('');
+  });
+
+  q('#c-prev-month')?.addEventListener('click', () => loadMonth(shiftMonthStr(currentMonth, -1)));
+  q('#c-next-month')?.addEventListener('click', () => loadMonth(shiftMonthStr(currentMonth, 1)));
+  q('#c-month')?.addEventListener('change', (e) => loadMonth(e.target.value));
+  q('#c-clear-date')?.addEventListener('click', () => {
+    selectedDate = '';
+    draw();
+  });
 
   q('#c-new-btn')?.addEventListener('click', () => {
     openAdmin?.(renderAdminQrPage, { mode: 'new', course: null, refreshDisplay });
   });
 
-  q('#c-view-cal')?.addEventListener('click', () => {
-    viewMode = 'calendar';
-    const calBtn = q('#c-view-cal');
-    const listBtn = q('#c-view-list');
-    if (calBtn) calBtn.className = 'btn btn-sm';
-    if (listBtn) listBtn.className = 'btn btn-sm btn-secondary';
-    draw();
-  });
-
-  q('#c-view-list')?.addEventListener('click', () => {
-    viewMode = 'list';
-    const calBtn = q('#c-view-cal');
-    const listBtn = q('#c-view-list');
-    if (listBtn) listBtn.className = 'btn btn-sm';
-    if (calBtn) calBtn.className = 'btn btn-sm btn-secondary';
-    draw();
-  });
-
-  q('#c-month')?.addEventListener('change', (e) => load(e.target.value));
-  q('#c-all-btn')?.addEventListener('click', () => {
-    const mEl = q('#c-month');
-    if (mEl) mEl.value = '';
-    load('');
-  });
-  q('#c-clear-date')?.addEventListener('click', () => {
-    selectedDate = '';
-    draw();
-  });
   q('#c-kw')?.addEventListener('input', draw);
   q('#c-tracked')?.addEventListener('change', draw);
 
-  await load(currentMonth);
+  // 初始載入：預設列表模式（本月 ～ 下下個月）
+  await loadListRange();
 
   return () => {
     renderSeq += 1;
