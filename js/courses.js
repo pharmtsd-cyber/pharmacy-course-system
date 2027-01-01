@@ -55,26 +55,39 @@ function renderCheckinStatusBadge(c) {
   }
   if (rec.review_status === 'rejected') {
     const note = rec.review_note ? `：${esc(rec.review_note)}` : '';
-    return `<span style="display:inline-block; padding:2px 8px; border-radius:999px; font-size:0.78rem; font-weight:700; background:#fee2e2; color:#991b1b;">未通過（${typeLabel}）${note}</span>`;
+    return `<span style="display:inline-block; padding:2px 8px; border-radius:999px; font-size:0.78rem; font-weight:700; background:#fee2e2; color:#991b1b;">未核准（${typeLabel}）${note}</span>`;
   }
   if (c.need_checkout && !rec.checkout_time) {
     return `<span style="display:inline-block; padding:2px 8px; border-radius:999px; font-size:0.78rem; font-weight:700; background:#e0f2fe; color:#0369a1;">已簽到・待簽退（${typeLabel}）</span>`;
   }
-  return `<span style="display:inline-block; padding:2px 8px; border-radius:999px; font-size:0.78rem; font-weight:700; background:#dcfce7; color:#166534;">已打卡（${typeLabel}）</span>`;
+  const note = rec.review_note ? `（${esc(rec.review_note)}）` : '';
+  return `<span style="display:inline-block; padding:2px 8px; border-radius:999px; font-size:0.78rem; font-weight:700; background:#dcfce7; color:#166534;">已打卡（${typeLabel}）${note}</span>`;
+}
+
+function getCourseLinks(c) {
+  const list = [];
+  if (c?.extra_links_json) {
+    try {
+      const parsed = JSON.parse(c.extra_links_json);
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          const title = String(item?.title ?? item?.label ?? '').trim();
+          const url = String(item?.url ?? '').trim();
+          if (url) list.push({ title: title || '連結', url });
+        }
+      }
+    } catch {}
+  }
+  if (c?.course_link) list.push({ title: '課程連結', url: String(c.course_link).trim() });
+  if (c?.attachment_url) list.push({ title: '講義／附件', url: String(c.attachment_url).trim() });
+  if (c?.survey_url) list.push({ title: '課後問卷', url: String(c.survey_url).trim() });
+  return list;
 }
 
 function renderCourseLinkButtons(c) {
-  const btns = [];
-  if (c.course_link) {
-    btns.push(`<a href="${esc(c.course_link)}" target="_blank" rel="noopener" class="btn btn-sm btn-secondary" data-stop="1">課程連結</a>`);
-  }
-  if (c.attachment_url) {
-    btns.push(`<a href="${resolveFileUrl(c.attachment_url)}" target="_blank" rel="noopener" class="btn btn-sm btn-secondary" data-stop="1">講義／附件</a>`);
-  }
-  if (c.survey_url) {
-    btns.push(`<a href="${esc(c.survey_url)}" target="_blank" rel="noopener" class="btn btn-sm btn-secondary" data-stop="1">課後問卷</a>`);
-  }
-  return btns.join('');
+  return getCourseLinks(c)
+    .map((item) => `<a href="${esc(resolveFileUrl(item.url))}" target="_blank" rel="noopener" class="btn btn-sm btn-secondary" data-stop="1">${esc(item.title)}</a>`)
+    .join('');
 }
 
 export async function renderCoursesPage(container, { user, realUser, canMaintain, isMobile, openAdmin, refreshDisplay }) {
@@ -182,7 +195,6 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
     if (typeof refreshDisplay === 'function') await refreshDisplay();
   }
 
-// 管理員：彈窗檢視單一課程的「已簽到 / 未簽到 / 審核清單」
   async function openAttendanceListModal(course, initialTab = 'attended') {
     document.getElementById('att-list-modal')?.remove();
     const modal = document.createElement('div');
@@ -260,8 +272,7 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
           `;
         }
 
-        // review 審核清單（已核准 / 未核准 / 待審核都會一直保留在清單裡）
-        if (!data.review_list.length) return '<p style="color:var(--muted); margin:12px 0;">目前無需審核的紀錄</p>';
+        if (!data.review_list.length) return '<p style="color:var(--muted); margin:12px 0;">目前無審核清單紀錄</p>';
         return data.review_list.map((r) => {
           const isApproved = r.review_status === 'approved';
           const isRejected = r.review_status === 'rejected';
