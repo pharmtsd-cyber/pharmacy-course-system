@@ -1,4 +1,3 @@
-```javascript
 import { API_BASE, STORAGE_KEYS } from './config.js';
 
 export function saveAuth(token, user) {
