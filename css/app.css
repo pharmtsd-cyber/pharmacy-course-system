@@ -11,17 +11,24 @@
   --warn: #d97706;
   --sidebar-w: 240px;
   --sidebar-collapsed-w: 72px;
+  --mobile-header-h: 54px;
+  --mobile-nav-h: 62px;
 }
 
 * {
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
 }
 
+html,
 body {
   margin: 0;
+  padding: 0;
   background: var(--bg);
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", sans-serif;
+  max-width: 100%;
+  overflow-x: hidden;
 }
 
 .logo-square {
@@ -35,9 +42,39 @@ body {
   background: #fff;
 }
 
+.logo-square.logo-sm {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+}
+
+.login-card {
+  max-width: 420px;
+  margin: 56px auto;
+}
+
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.login-title {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.login-sub {
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
 .app-shell {
   display: flex;
   min-height: 100vh;
+  max-width: 100%;
+  overflow-x: hidden;
 }
 
 .app-sidebar {
@@ -162,22 +199,6 @@ body {
   padding: 14px 16px 28px;
 }
 
-.impersonate-bar {
-  background: #fef3c7;
-  border: 1px solid #f59e0b;
-  color: #78350f;
-  border-radius: 10px;
-  padding: 8px 14px;
-  margin-bottom: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  font-size: 0.88rem;
-  font-weight: 600;
-}
-
 .workspace-grid {
   display: grid;
   grid-template-columns: 1fr;
@@ -185,7 +206,6 @@ body {
   align-items: start;
 }
 
-/* 桌機具備維護權限時：左右並排（左顯示、右維護） */
 .workspace-grid.split-view {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
@@ -198,6 +218,7 @@ body {
 .wrap {
   max-width: 1200px;
   margin: 0 auto;
+  padding: 0 12px;
 }
 
 .card {
@@ -210,7 +231,7 @@ body {
 
 .grid-2 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   gap: 12px;
 }
 
@@ -235,6 +256,7 @@ textarea {
   font-size: 0.92rem;
   font-family: inherit;
   background: #fff;
+  color: var(--text);
 }
 
 .btn {
@@ -251,6 +273,7 @@ textarea {
   align-items: center;
   justify-content: center;
   gap: 4px;
+  white-space: nowrap;
 }
 
 .btn:hover:not(:disabled) {
@@ -262,9 +285,15 @@ textarea {
   cursor: not-allowed;
 }
 
+.btn-block {
+  width: 100%;
+  min-height: 42px;
+}
+
 .btn-sm {
-  padding: 5px 10px;
-  font-size: 0.82rem;
+  padding: 6px 11px;
+  font-size: 0.84rem;
+  min-height: 34px;
 }
 
 .btn-success {
@@ -295,6 +324,7 @@ textarea {
 
 .table-scroll {
   overflow-x: auto;
+  max-width: 100%;
 }
 
 table {
@@ -321,53 +351,172 @@ th {
   display: none !important;
 }
 
-@media (max-width: 960px) {
-  .desktop-only {
-    display: none !important;
-  }
+.mobile-only {
+  display: none !important;
+}
 
+@media (max-width: 960px) {
   .workspace-grid.split-view {
     grid-template-columns: 1fr;
   }
 }
 
+/* 手機 APP 模式（<= 768px）：橫幅 + 底部 5 個 Icon、防縮放防跑版、排除維護功能 */
 @media (max-width: 768px) {
+  html,
+  body {
+    touch-action: manipulation;
+    overscroll-behavior-y: none;
+  }
+
+  .desktop-only,
+  #app-sidebar,
+  #admin-pane {
+    display: none !important;
+  }
+
+  .mobile-only {
+    display: flex !important;
+  }
+
+  .login-card {
+    margin: 24px auto;
+    padding: 18px 16px;
+  }
+
   .app-shell {
-    flex-direction: column;
+    display: block;
+    min-height: 100dvh;
+    padding-top: calc(var(--mobile-header-h) + env(safe-area-inset-top));
+    padding-bottom: calc(var(--mobile-nav-h) + env(safe-area-inset-bottom) + 10px);
   }
 
-  .app-sidebar,
-  .app-sidebar.collapsed {
-    width: 100%;
-    height: auto;
-    position: static;
-    border-right: none;
+  .mobile-header {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: calc(var(--mobile-header-h) + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) 14px 0;
+    background: #ffffff;
     border-bottom: 1px solid var(--border);
-    padding: 10px 12px;
+    align-items: center;
+    justify-content: space-between;
+    z-index: 200;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);
   }
 
-  .app-sidebar.collapsed .app-brand-title,
-  .app-sidebar.collapsed .nav-label,
-  .app-sidebar.collapsed .user-meta-text {
-    display: inline;
+  .mobile-header-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
   }
 
-  .app-nav-links {
-    flex-direction: row;
-    flex-wrap: wrap;
+  .mobile-header-title {
+    font-size: 1rem;
+    font-weight: 800;
+    color: var(--primary-dark);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mobile-header-user {
+    font-size: 0.78rem;
+    color: var(--muted);
+    font-weight: 600;
+    white-space: nowrap;
   }
 
   .app-main {
-    padding: 12px;
+    padding: 10px 10px 16px;
+    max-width: 100%;
+  }
+
+  .workspace-grid,
+  .workspace-grid.split-view {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .card {
+    padding: 13px 14px;
+    border-radius: 12px;
+    margin-bottom: 10px;
+  }
+
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+    min-height: 42px;
+  }
+
+  .btn {
+    min-height: 40px;
+    font-size: 0.88rem;
+  }
+
+  .mobile-bottom-nav {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: calc(var(--mobile-nav-h) + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom);
+    background: #ffffff;
+    border-top: 1px solid var(--border);
+    display: grid !important;
+    grid-template-columns: repeat(5, 1fr);
+    align-items: stretch;
+    z-index: 210;
+    box-shadow: 0 -2px 8px rgba(15, 23, 42, 0.06);
+  }
+
+  .m-tab-btn {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 4px 2px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+
+  .m-tab-btn.active {
+    color: var(--primary-dark);
+    background: #f0f9ff;
+    font-weight: 700;
+  }
+
+  .m-tab-icon {
+    font-size: 1.15rem;
+    line-height: 1.1;
+  }
+
+  .m-tab-label {
+    font-size: 0.72rem;
+    line-height: 1.15;
+    white-space: nowrap;
   }
 }
 
 @media print {
   .app-sidebar,
   .admin-pane,
-  .impersonate-bar,
+  .mobile-header,
+  .mobile-bottom-nav,
   .no-print {
     display: none !important;
+  }
+
+  .app-shell {
+    padding: 0 !important;
   }
 
   .workspace-grid.split-view {
@@ -377,12 +526,5 @@ th {
   .card {
     box-shadow: none !important;
     padding: 0 !important;
-  }
-}
-
-@media (max-width: 768px) {
-  .desktop-only,
-  #admin-pane {
-    display: none !important;
   }
 }
