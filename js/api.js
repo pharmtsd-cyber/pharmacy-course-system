@@ -1,3 +1,4 @@
+```javascript
 import { API_BASE, STORAGE_KEYS } from './config.js';
 
 export function saveAuth(token, user) {
@@ -75,7 +76,11 @@ export async function apiFetch(path, options = {}) {
   if (token && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${token}`);
   }
-  const resp = await fetch(url, { ...options, headers });
+  const resp = await fetch(url, {
+    cache: 'no-store',
+    ...options,
+    headers
+  });
   let data = {};
   try {
     data = await resp.json();
