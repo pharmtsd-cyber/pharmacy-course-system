@@ -1,3 +1,4 @@
+```javascript
 import { apiFetch } from './api.js';
 
 function getTodayStrTw() {
@@ -32,12 +33,12 @@ function esc(str) {
 
 export async function renderQrDisplayPane(container) {
   const todayStr = getTodayStrTw();
-  const res = await apiFetch(`/api/courses?date=${encodeURIComponent(todayStr)}`);
+  const res = await apiFetch(`/api/courses?date=${encodeURIComponent(todayStr)}&_t=${Date.now()}`);
   let courses = res.ok && Array.isArray(res.data?.courses) ? res.data.courses : [];
   let showAllMode = false;
 
   if (courses.length === 0) {
-    const allRes = await apiFetch('/api/courses');
+    const allRes = await apiFetch(`/api/courses?_t=${Date.now()}`);
     courses = allRes.ok && Array.isArray(allRes.data?.courses) ? allRes.data.courses : [];
     showAllMode = true;
   }
@@ -108,11 +109,8 @@ export async function renderQrDisplayPane(container) {
         產生中...
       </div>
 
-      <div style="font-size:0.88rem; margin-bottom:6px; color:var(--muted);">
-        刷新模式：<strong>手動刷新</strong>（僅於進入畫面、切換課程或點擊「刷新 QR Code」時更新，舊條碼立即作廢）
-      </div>
       <div style="font-size:0.8rem; color:var(--muted);">
-        最後產生時間：<strong id="qr-last-time">-</strong>｜代碼：<code id="qr-token-text">-</code>
+        更新時間：<strong id="qr-last-time">-</strong>｜代碼：<code id="qr-token-text">-</code>
       </div>
     </section>
   `;
