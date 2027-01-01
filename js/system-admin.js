@@ -55,14 +55,13 @@ const STORAGE_KEY_FIELD_META = 'femh_user_sheet_field_meta_v2';
 const USER_DEFAULTS = {
   status: '在職',
   department: '藥學部',
-  prof_level: 'P0',
+  prof_level: 'T0',
   info_level: 'C',
   mgmt_role: '一般藥師',
   student_role: '不適用',
   teacher_role: '非教師',
   is_admin: '否',
-  joinDateUseTodayOnCreate: true,
-  defaultPasswordEqualsUserId: true
+  joinDateUseTodayOnCreate: true
 };
 
 function getTodayDateString() {
@@ -178,9 +177,14 @@ function cellKey(rIdx, col) {
   return `${rIdx}::${col}`;
 }
 
-export async function renderUserListAdminPane(container, { canMaintain, user, realUser, refreshAll }) {
+export async function renderUserListAdminPane(container, { canMaintain, isMobile, user, realUser, refreshAll }) {
+  if (isMobile) {
+    container.innerHTML = '';
+    return;
+  }
+
   const [usersRes, dbMetaRes] = await Promise.all([
-    apiFetch('/api/admin/users'),
+    apiFetch(`/api/admin/users?_t=${Date.now()}`),
     fetchFieldMetaFromD1()
   ]);
 
@@ -220,7 +224,7 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
   const checkedRowIndices = new Set();
   const dirtyCells = new Set();
   const invalidCells = new Set();
-  const selectedFilterSets = {}; // { [col]: Set<string> }
+  const selectedFilterSets = {};
   let keywordFilter = '';
   let batchTargetCol = '';
   let batchFillValue = '';
@@ -368,10 +372,8 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
     }
 
     noticeText = invalidCells.size > 0
-      ? '警示：有欄位的值不在下拉式選單選項內（紅框標示），請修改至符合選項後再存檔'
-      : (changedCount > 0
-        ? `已將 ${changedCount} 筆的 ${fieldMeta[batchTargetCol]?.label || batchTargetCol} 更新為「${val || '（空白）'}」（黃底標示，按存檔後寫入）`
-        : '');
+      ? '有欄位的值不在下拉式選單選項內（紅框標示）'
+      : (changedCount > 0 ? `已更新 ${changedCount} 筆資料（按存檔後寫入）` : '');
 
     draw();
   }
@@ -381,7 +383,7 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
     checkAllCells();
 
     if (invalidCells.size > 0) {
-      noticeText = '警示：有欄位的值不在下拉式選單選項內（紅框標示），請修改至符合選項後才能存檔';
+      noticeText = '有欄位的值不在下拉式選單選項內（紅框標示）';
       draw();
       alert(noticeText);
       return;
@@ -395,13 +397,13 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
       .filter((r) => r && String(r.user_id || '').trim());
 
     if (targets.length === 0) {
-      alert('沒有需要存檔的修改資料（請確認已填寫 user_id）');
+      alert('沒有需要存檔的修改資料');
       return;
     }
 
     for (const r of targets) {
       if (!String(r.name || '').trim()) {
-        alert(`員工編號 ${String(r.user_id).trim()} 尚未填寫 name，請補齊後再存檔`);
+        alert(`員工編號 ${String(r.user_id).trim()} 尚未填寫姓名`);
         return;
       }
     }
@@ -493,7 +495,6 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
       if (isNew) {
         if (col === 'join_date' && USER_DEFAULTS.joinDateUseTodayOnCreate) val = getTodayDateString();
         else if (col in USER_DEFAULTS && !val) val = USER_DEFAULTS[col];
-        if (col === 'prof_level') val = USER_DEFAULTS.prof_level;
       }
 
       if (col === 'join_date' || col === 'leave_date') {
@@ -526,7 +527,7 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
             <label>${label}</label>
             <select id="rmf-${col}">
               <option value="">-- 請選擇 --</option>
-              ${!inOpts && val !== '' ? `<option value="${esc(val)}" selected>${esc(val)}（目前值不在選項內）</option>` : ''}
+              ${!inOpts && val !== '' ? `<option value="${esc(val)}" selected>${esc(val)}</option>` : ''}
               ${opts.map((o) => `<option value="${esc(o)}" ${o === val ? 'selected' : ''}>${esc(o)}</option>`).join('')}
             </select>
           </div>
@@ -560,10 +561,10 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
     `;
 
     const closeModal = () => modal.remove();
-    modal.querySelector('#rm-close-x').addEventListener('click', closeModal);
-    modal.querySelector('#rm-cancel-btn').addEventListener('click', closeModal);
+    modal.querySelector('#rm-close-x')?.addEventListener('click', closeModal);
+    modal.querySelector('#rm-cancel-btn')?.addEventListener('click', closeModal);
 
-    modal.querySelector('#rm-form').addEventListener('submit', async (e) => {
+    modal.querySelector('#rm-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const uid = isNew
         ? String(modal.querySelector('#rmf-user_id')?.value || '').trim().toUpperCase()
@@ -571,8 +572,10 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
       const name = String(modal.querySelector('#rmf-name')?.value || '').trim();
       const msgEl = modal.querySelector('#rm-msg');
       if (!uid || !name) {
-        msgEl.className = 'msg err';
-        msgEl.textContent = '員工編號與姓名為必填';
+        if (msgEl) {
+          msgEl.className = 'msg err';
+          msgEl.textContent = '員工編號與姓名為必填';
+        }
         return;
       }
 
@@ -585,10 +588,7 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
         ? ''
         : normalizeDateInputValue(modal.querySelector('#rmf-leave_date')?.value ?? baseRow.leave_date);
 
-      const emailVal = isNew
-        ? ''
-        : String(baseRow.email || '').trim();
-
+      const emailVal = isNew ? '' : String(baseRow.email || '').trim();
       const profVal = isNew
         ? (String(modal.querySelector('#rmf-prof_level')?.value || '').trim() || USER_DEFAULTS.prof_level)
         : String(modal.querySelector('#rmf-prof_level')?.value ?? baseRow.prof_level ?? '').trim();
@@ -620,14 +620,16 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
       });
 
       if (!resp.ok) {
-        msgEl.className = 'msg err';
-        msgEl.textContent = resp.data?.error || '儲存失敗';
+        if (msgEl) {
+          msgEl.className = 'msg err';
+          msgEl.textContent = resp.data?.error || '儲存失敗';
+        }
         return;
       }
 
       persistedIds.add(uid);
       closeModal();
-      alert('已儲存人員資料');
+      alert('已儲存');
       if (typeof refreshAll === 'function') await refreshAll();
     });
   }
@@ -700,18 +702,15 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
     const otherCols = ddCols.filter((c) => c !== 'status' && c !== 'department');
 
     return `
-      <!-- 第一排：全部員工數 + 狀態 -->
       <div style="display:flex; flex-wrap:wrap; align-items:stretch; gap:8px; margin-bottom:8px;">
         ${totalCardHtml}
         ${statusCol ? makeFieldCard(statusCol, 'flex: 1 1 260px;') : ''}
       </div>
 
-      <!-- 第二排：其他欄位小卡（依內容自動寬高，標籤橫向排列） -->
       <div style="display:flex; flex-wrap:wrap; align-items:flex-start; gap:8px; margin-bottom:8px;">
         ${otherCols.map((col) => makeFieldCard(col, 'flex: 0 1 auto; max-width:100%;')).join('')}
       </div>
 
-      <!-- 第三排：所屬單位整排橫向佔滿 -->
       ${deptCol ? `
         <div style="margin-bottom:8px;">
           ${makeFieldCard(deptCol, 'width:100%;')}
@@ -757,7 +756,7 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
             type="text"
             id="user-kw-filter"
             value="${esc(keywordFilter)}"
-            placeholder="模糊搜尋（員編、姓名、單位、身分...）"
+            placeholder="搜尋員編、姓名、單位、身分..."
             style="flex:1; min-width:150px; padding:5px 10px; font-size:0.83rem; border-radius:6px; border:1px solid var(--border); background:#fff;"
           />
           <button type="button" id="btn-clear-filters" class="btn btn-sm btn-secondary" style="width:auto; white-space:nowrap;" ${hasAnyActiveFilter() ? '' : 'disabled'}>清除篩選</button>
@@ -849,7 +848,7 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
       </div>
     `;
 
-    document.getElementById('user-kw-filter')?.addEventListener('input', (e) => {
+    container.querySelector('#user-kw-filter')?.addEventListener('input', (e) => {
       keywordFilter = e.target.value;
       draw();
     });
@@ -868,7 +867,7 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
       });
     });
 
-    document.getElementById('btn-clear-filters')?.addEventListener('click', () => {
+    container.querySelector('#btn-clear-filters')?.addEventListener('click', () => {
       keywordFilter = '';
       Object.keys(selectedFilterSets).forEach((k) => {
         selectedFilterSets[k]?.clear();
@@ -878,7 +877,7 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
 
     if (!allowEdit) return;
 
-    document.getElementById('chk-select-all')?.addEventListener('change', (e) => {
+    container.querySelector('#chk-select-all')?.addEventListener('change', (e) => {
       const checked = e.target.checked;
       filtered.forEach(({ rIdx }) => {
         if (checked) checkedRowIndices.add(rIdx);
@@ -887,36 +886,36 @@ export async function renderUserListAdminPane(container, { canMaintain, user, re
       draw();
     });
 
-    document.getElementById('btn-open-new-modal')?.addEventListener('click', () => openRowEditModal(null));
-    document.getElementById('btn-save-batch')?.addEventListener('click', saveBatch);
-    document.getElementById('btn-open-dd-modal')?.addEventListener('click', () => {
+    container.querySelector('#btn-open-new-modal')?.addEventListener('click', () => openRowEditModal(null));
+    container.querySelector('#btn-save-batch')?.addEventListener('click', saveBatch);
+    container.querySelector('#btn-open-dd-modal')?.addEventListener('click', () => {
       openDropdownConfigModal(fieldMeta, async (nextMeta) => {
         const saveRes = await persistFieldMetaToD1(nextMeta);
         fieldMeta = normalizeFieldMetaObject(nextMeta);
         if (!saveRes.ok) {
-          alert(`儲存至 D1 失敗：${saveRes.data?.error || '未知錯誤'}`);
+          alert(`儲存失敗：${saveRes.data?.error || '未知錯誤'}`);
         }
         syncDropdownFiltersWithMeta();
         checkAllCells();
         noticeText = invalidCells.size > 0
-          ? '警示：有欄位的值不在下拉式選單選項內（紅框標示），請修改至符合選項後再存檔'
+          ? '有欄位的值不在下拉式選單選項內（紅框標示）'
           : '';
         draw();
       });
     });
 
-    document.getElementById('bulk-col-select')?.addEventListener('change', (e) => {
+    container.querySelector('#bulk-col-select')?.addEventListener('change', (e) => {
       batchTargetCol = e.target.value;
       batchFillValue = '';
       draw();
     });
 
-    const bulkValEl = document.getElementById('bulk-val-input');
+    const bulkValEl = container.querySelector('#bulk-val-input');
     bulkValEl?.addEventListener('change', (e) => { batchFillValue = e.target.value; });
     bulkValEl?.addEventListener('input', (e) => { batchFillValue = e.target.value; });
 
-    document.getElementById('btn-apply-bulk')?.addEventListener('click', () => {
-      const currentInput = document.getElementById('bulk-val-input');
+    container.querySelector('#btn-apply-bulk')?.addEventListener('click', () => {
+      const currentInput = container.querySelector('#bulk-val-input');
       if (currentInput) batchFillValue = currentInput.value;
       applyBulkValueToCheckedRows();
     });
@@ -991,18 +990,14 @@ function openDropdownConfigModal(initialMeta, onApplied) {
     modal.innerHTML = `
       <div class="card" style="max-width:600px; width:100%; max-height:90vh; overflow-y:auto; margin:0;">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
-          <h3 style="margin:0;">下拉式清單維護（員工清單・同步 D1）</h3>
+          <h3 style="margin:0;">下拉式清單維護</h3>
           <button type="button" id="dd-close-x" class="btn btn-sm btn-secondary">關閉</button>
         </div>
-
-        <p style="color:var(--muted); font-size:0.82rem; margin-top:0;">
-          限制 <code>user_id</code>、<code>password</code>、<code>is_admin</code>、<code>email</code>、<code>last_seen_in_group</code>、<code>last_sync_at</code>、<code>updated_at</code> 不可設為下拉式選單。
-        </p>
 
         <div class="form-group">
           <label for="cfg-col-select">選擇欄位</label>
           <select id="cfg-col-select">
-            ${USER_COLUMNS.map((c) => `<option value="${c}" ${c === currentCol ? 'selected' : ''}>${c}（顯示：${esc(meta[c]?.label || DEFAULT_FIELD_LABELS[c] || c)}）</option>`).join('')}
+            ${USER_COLUMNS.map((c) => `<option value="${c}" ${c === currentCol ? 'selected' : ''}>${c}（${esc(meta[c]?.label || DEFAULT_FIELD_LABELS[c] || c)}）</option>`).join('')}
           </select>
         </div>
 
@@ -1014,7 +1009,7 @@ function openDropdownConfigModal(initialMeta, onApplied) {
         <div class="form-group">
           <label style="display:flex; align-items:center; gap:6px; margin:0;">
             <input id="cfg-use-dropdown" type="checkbox" style="width:auto;" ${colMeta.useDropdown ? 'checked' : ''} ${forbidden ? 'disabled' : ''} />
-            使用下拉式選單寫入（未勾選則以一般輸入值寫入）
+            使用下拉式選單
           </label>
         </div>
 
@@ -1044,22 +1039,22 @@ function openDropdownConfigModal(initialMeta, onApplied) {
 
         <div style="margin-top:14px; display:flex; gap:8px; justify-content:flex-end;">
           <button type="button" id="dd-cancel-btn" class="btn btn-sm btn-secondary">取消</button>
-          <button type="button" id="dd-apply-btn" class="btn btn-sm btn-success">套用並存至 D1</button>
+          <button type="button" id="dd-apply-btn" class="btn btn-sm btn-success">儲存設定</button>
         </div>
       </div>
     `;
 
     const close = () => modal.remove();
-    modal.querySelector('#dd-close-x').addEventListener('click', close);
-    modal.querySelector('#dd-cancel-btn').addEventListener('click', close);
+    modal.querySelector('#dd-close-x')?.addEventListener('click', close);
+    modal.querySelector('#dd-cancel-btn')?.addEventListener('click', close);
 
-    modal.querySelector('#cfg-col-select').addEventListener('change', (e) => {
+    modal.querySelector('#cfg-col-select')?.addEventListener('change', (e) => {
       syncDraft();
       currentCol = e.target.value;
       renderModal();
     });
 
-    modal.querySelector('#cfg-use-dropdown').addEventListener('change', (e) => {
+    modal.querySelector('#cfg-use-dropdown')?.addEventListener('change', (e) => {
       if (forbidden) return;
       syncDraft();
       modal.querySelector('#cfg-opts-area')?.classList.toggle('hidden', !e.target.checked);
@@ -1102,7 +1097,7 @@ function openDropdownConfigModal(initialMeta, onApplied) {
       });
     });
 
-    modal.querySelector('#dd-apply-btn').addEventListener('click', async () => {
+    modal.querySelector('#dd-apply-btn')?.addEventListener('click', async () => {
       syncDraft();
       close();
       if (typeof onApplied === 'function') await onApplied(meta);
@@ -1110,31 +1105,4 @@ function openDropdownConfigModal(initialMeta, onApplied) {
   }
 
   renderModal();
-}
-
-export async function renderSystemAdminPage(adminContainer, { payload, closeAdmin }) {
-  const initialMeta = normalizeFieldMetaObject(payload?.fieldMeta);
-  adminContainer.innerHTML = `
-    <section class="card">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
-        <h3 style="margin:0;">員工清單下拉式清單維護</h3>
-        <button type="button" id="adm-close-panel" class="btn btn-sm btn-secondary">關閉</button>
-      </div>
-      <p style="color:var(--muted); font-size:0.86rem; margin:0 0 12px;">
-        可設定欄位顯示名稱、是否使用下拉式選單寫入與選項排序，並同步儲存至 D1。
-      </p>
-      <button type="button" id="btn-reopen-dd-modal" class="btn btn-sm">開啟下拉式清單維護彈窗</button>
-    </section>
-  `;
-
-  const openIt = () => {
-    openDropdownConfigModal(initialMeta, async (nextMeta) => {
-      await persistFieldMetaToD1(nextMeta);
-      if (typeof payload?.onMetaUpdated === 'function') payload.onMetaUpdated(nextMeta);
-    });
-  };
-
-  adminContainer.querySelector('#adm-close-panel')?.addEventListener('click', () => closeAdmin?.());
-  adminContainer.querySelector('#btn-reopen-dd-modal')?.addEventListener('click', openIt);
-  openIt();
 }
