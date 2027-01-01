@@ -12,7 +12,9 @@ import {
 } from './api.js';
 import { renderHomePage } from './home.js';
 import { renderCoursesPage } from './courses.js';
+import { renderCheckinPage } from './checkin.js';
 import { renderStatsPage } from './stats.js';
+import { renderProfilePage } from './profile.js';
 import { renderQrDisplayPane } from './admin-qr-display.js';
 import { renderUserListAdminPane } from './system-admin.js';
 
@@ -25,7 +27,9 @@ export function hasEduOrAdminRole(u) {
   );
 }
 
-const PAGES = {
+const isMobileViewport = () => window.matchMedia('(max-width: 768px)').matches;
+
+const DESKTOP_PAGES = {
   home: {
     icon: '📢',
     label: '首頁公告',
@@ -58,9 +62,33 @@ const PAGES = {
   }
 };
 
+const MOBILE_PAGES = {
+  home: {
+    label: '首頁公告',
+    renderDisplay: renderHomePage
+  },
+  courses: {
+    label: '課程行事曆',
+    renderDisplay: renderCoursesPage
+  },
+  checkin: {
+    label: '課程簽到',
+    renderDisplay: renderCheckinPage
+  },
+  stats: {
+    label: '達成率統計',
+    renderDisplay: renderStatsPage
+  },
+  profile: {
+    label: '我的',
+    renderDisplay: renderProfilePage
+  }
+};
+
 let cachedAllUsers = [];
 let activePaneCleanup = null;
 let handledQrTokenInUrl = false;
+let currentPageKey = 'home';
 
 function runActivePaneCleanup() {
   if (typeof activePaneCleanup === 'function') {
@@ -81,6 +109,18 @@ async function ensureAllUsersIfNeeded(canMaintain) {
   return cachedAllUsers;
 }
 
+function syncMobileShell(activeKey, realUser) {
+  const titleEl = document.getElementById('mobile-header-title');
+  const userEl = document.getElementById('mobile-header-user');
+  const cfg = MOBILE_PAGES[activeKey] || MOBILE_PAGES.home;
+  if (titleEl) titleEl.textContent = cfg.label;
+  if (userEl && realUser) userEl.textContent = `${realUser.name}（${realUser.user_id}）`;
+
+  document.querySelectorAll('#mobile-bottom-nav .m-tab-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.tab === activeKey);
+  });
+}
+
 function renderSidebar(activeKey, realUser, viewUser, allUsers, onRefresh) {
   const canMaintain = hasEduOrAdminRole(realUser);
   const collapsed = isSidebarCollapsed();
@@ -92,7 +132,7 @@ function renderSidebar(activeKey, realUser, viewUser, allUsers, onRefresh) {
   const imp = getImpersonatedUser();
   const isImpersonating = Boolean(imp && imp.user_id && imp.user_id !== realUser.user_id);
 
-  const linksHtml = Object.entries(PAGES)
+  const linksHtml = Object.entries(DESKTOP_PAGES)
     .filter(([, cfg]) => !cfg.adminOnly || canMaintain)
     .map(([key, cfg]) => `
       <a href="#${key}" class="app-nav-link ${key === activeKey ? 'active' : ''}" data-page="${key}" title="${cfg.label}">
@@ -122,12 +162,12 @@ function renderSidebar(activeKey, realUser, viewUser, allUsers, onRefresh) {
 
       ${canMaintain ? `
         <div class="user-meta-text" style="background:#fef3c7; border:1px solid #f59e0b; border-radius:8px; padding:8px; color:#78350f;">
-          <div style="font-weight:700; margin-bottom:4px;">切換視角（模糊搜尋）</div>
-          <input id="imp-search-input" type="text" placeholder="輸入姓名或員編篩選..." style="padding:5px 7px; font-size:0.8rem; margin-bottom:6px;" />
+          <div style="font-weight:700; margin-bottom:4px;">切換視角</div>
+          <input id="imp-search-input" type="text" placeholder="姓名或員編" style="padding:5px 7px; font-size:0.8rem; margin-bottom:6px;" />
           <select id="imp-user-select" style="padding:5px 7px; font-size:0.8rem;"></select>
           ${isImpersonating
             ? `<div style="margin-top:6px; display:flex; justify-content:space-between; align-items:center; gap:4px;">
-                 <span>檢視：<strong>${viewUser.name}</strong></span>
+                 <span>${viewUser.name}</span>
                  <button type="button" id="imp-back-self" class="btn btn-sm btn-secondary" style="padding:2px 6px; font-size:0.74rem;">回自己</button>
                </div>`
             : ''}
@@ -197,7 +237,7 @@ function renderSidebar(activeKey, realUser, viewUser, allUsers, onRefresh) {
   }
 }
 
-function openChangePasswordModal(realUser) {
+export function openChangePasswordModal(realUser) {
   const existing = document.getElementById('pwd-modal');
   if (existing) existing.remove();
 
@@ -206,7 +246,7 @@ function openChangePasswordModal(realUser) {
   modal.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:1000; display:flex; align-items:center; justify-content:center; padding:14px;';
   modal.innerHTML = `
     <div class="card" style="max-width:400px; width:100%; margin:0;">
-      <h3 style="margin-top:0;">變更個人密碼（${realUser.name}）</h3>
+      <h3 style="margin-top:0;">變更密碼（${realUser.name}）</h3>
       <form id="pwd-form">
         <div class="form-group">
           <label for="old-pwd">舊密碼 *</label>
@@ -250,9 +290,9 @@ function openChangePasswordModal(realUser) {
     });
 
     msg.className = res.ok ? 'msg ok' : 'msg err';
-    msg.textContent = res.ok ? '密碼已更新，下次請使用新密碼登入' : (res.data?.error || '密碼更新失敗');
+    msg.textContent = res.ok ? '密碼已更新' : (res.data?.error || '密碼更新失敗');
     if (res.ok) {
-      setTimeout(() => modal.remove(), 1000);
+      setTimeout(() => modal.remove(), 900);
     }
   });
 }
@@ -284,14 +324,23 @@ async function navigate(pageKey) {
 
   runActivePaneCleanup();
 
-  const canMaintain = hasEduOrAdminRole(realUser);
-  let targetKey = PAGES[pageKey] ? pageKey : 'home';
-  if (PAGES[targetKey].adminOnly && !canMaintain) targetKey = 'home';
+  const mobile = isMobileViewport();
+  const canMaintain = !mobile && hasEduOrAdminRole(realUser);
+
+  let targetKey = pageKey || 'home';
+  if (mobile) {
+    if (!MOBILE_PAGES[targetKey]) targetKey = 'home';
+  } else {
+    if (!DESKTOP_PAGES[targetKey]) targetKey = 'home';
+    if (DESKTOP_PAGES[targetKey].adminOnly && !canMaintain) targetKey = 'home';
+  }
+
+  currentPageKey = targetKey;
 
   const allUsers = await ensureAllUsersIfNeeded(canMaintain);
-  const viewUser = getEffectiveViewUser();
+  const viewUser = mobile ? realUser : getEffectiveViewUser();
+  const pageCfg = mobile ? MOBILE_PAGES[targetKey] : DESKTOP_PAGES[targetKey];
 
-  const pageCfg = PAGES[targetKey];
   const gridEl = document.getElementById('workspace-grid');
   const displayEl = document.getElementById('display-pane');
   const adminEl = document.getElementById('admin-pane');
@@ -305,7 +354,7 @@ async function navigate(pageKey) {
     }
     gridEl?.classList.add('split-view');
     adminEl?.classList.remove('hidden');
-    if (adminEl) adminEl.innerHTML = '<div class="card">載入維護面板中...</div>';
+    if (adminEl) adminEl.innerHTML = '<div class="card">載入中...</div>';
     await rendererFn(adminEl, {
       user: viewUser,
       realUser,
@@ -326,6 +375,7 @@ async function navigate(pageKey) {
         realUser,
         viewUser,
         canMaintain,
+        isMobile: mobile,
         navigate,
         openAdmin: setAdminPanel,
         closeAdmin: () => setAdminPanel(null, null)
@@ -344,6 +394,7 @@ async function navigate(pageKey) {
     realUser,
     viewUser,
     canMaintain,
+    isMobile: mobile,
     navigate,
     openAdmin: setAdminPanel,
     closeAdmin: () => setAdminPanel(null, null),
@@ -351,18 +402,43 @@ async function navigate(pageKey) {
     refreshAll
   };
 
-  renderSidebar(targetKey, realUser, viewUser, allUsers, refreshAll);
-
-  await setAdminPanel(null, null);
+  if (mobile) {
+    syncMobileShell(targetKey, realUser);
+    if (adminEl) {
+      adminEl.classList.add('hidden');
+      adminEl.innerHTML = '';
+    }
+    gridEl?.classList.remove('split-view');
+  } else {
+    renderSidebar(targetKey, realUser, viewUser, allUsers, refreshAll);
+    await setAdminPanel(null, null);
+  }
 
   if (displayEl) {
-    displayEl.innerHTML = '<div class="card">載入顯示畫面中...</div>';
+    displayEl.innerHTML = '<div class="card">載入中...</div>';
     if (pageCfg.renderDisplay) {
       const cleanup = await pageCfg.renderDisplay(displayEl, ctx);
       if (typeof cleanup === 'function') activePaneCleanup = cleanup;
     }
   }
 }
+
+document.querySelectorAll('#mobile-bottom-nav .m-tab-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const tab = btn.dataset.tab || 'home';
+    location.hash = tab;
+    navigate(tab);
+  });
+});
+
+let resizeTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (!getUser()) return;
+    navigate(currentPageKey);
+  }, 150);
+});
 
 document.getElementById('login-form')?.addEventListener('submit', async (e) => {
   e.preventDefault();
