@@ -12,11 +12,18 @@ import {
 } from './api.js';
 import { renderHomePage } from './home.js';
 import { renderCoursesPage } from './courses.js';
-import { renderCheckinPage } from './checkin.js';
 import { renderStatsPage } from './stats.js';
-import { renderAdminQrPage } from './admin-qr.js';
 import { renderQrDisplayPane } from './admin-qr-display.js';
-import { renderUserListAdminPane, renderSystemAdminPage } from './system-admin.js';
+import { renderUserListAdminPane } from './system-admin.js';
+
+export function hasEduOrAdminRole(u) {
+  if (!u) return false;
+  return Boolean(
+    canMaintainSystem(u) ||
+    String(u.is_admin || '').trim() === '是' ||
+    String(u.department || '').trim() === '藥學教育組'
+  );
+}
 
 const PAGES = {
   home: {
@@ -75,7 +82,7 @@ async function ensureAllUsersIfNeeded(canMaintain) {
 }
 
 function renderSidebar(activeKey, realUser, viewUser, allUsers, onRefresh) {
-  const canMaintain = canMaintainSystem(realUser);
+  const canMaintain = hasEduOrAdminRole(realUser);
   const collapsed = isSidebarCollapsed();
   const sidebarEl = document.getElementById('app-sidebar');
   if (!sidebarEl) return;
@@ -111,7 +118,7 @@ function renderSidebar(activeKey, realUser, viewUser, allUsers, onRefresh) {
 
     <div class="app-user-box">
       <div class="user-meta-text" style="font-weight:700; color:var(--text);">${realUser.name}（${realUser.user_id}）</div>
-      <div class="user-meta-text">${realUser.department || '藥學部'}${canMaintain ? '｜維護權限' : ''}</div>
+      <div class="user-meta-text">${realUser.department || '藥學部'}${canMaintain ? '｜教育組／管理權限' : ''}</div>
 
       ${canMaintain ? `
         <div class="user-meta-text" style="background:#fef3c7; border:1px solid #f59e0b; border-radius:8px; padding:8px; color:#78350f;">
@@ -277,7 +284,7 @@ async function navigate(pageKey) {
 
   runActivePaneCleanup();
 
-  const canMaintain = canMaintainSystem(realUser);
+  const canMaintain = hasEduOrAdminRole(realUser);
   let targetKey = PAGES[pageKey] ? pageKey : 'home';
   if (PAGES[targetKey].adminOnly && !canMaintain) targetKey = 'home';
 
@@ -396,7 +403,7 @@ async function init() {
 
   const hadQrToken = await handleScannedQrTokenIfPresent();
   const key = hadQrToken
-    ? 'checkin'
+    ? 'courses'
     : (location.hash.replace('#', '').split('?')[0] || 'home');
   await navigate(key);
 }
