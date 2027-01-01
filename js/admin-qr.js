@@ -1,3 +1,4 @@
+```javascript
 import { apiFetch } from './api.js';
 
 function esc(str) {
@@ -43,7 +44,7 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
   let showFieldMetaEditor = false;
 
   const [tplRes, expRes, metaRes, cMetaRes] = await Promise.all([
-    apiFetch('/api/admin/templates'),
+    apiFetch(`/api/admin/templates?_t=${Date.now()}`),
     apiFetch('/api/admin/default-expected-count'),
     apiFetch('/api/meta'),
     apiFetch('/api/admin/course-field-meta')
@@ -65,7 +66,6 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
     return String(tpl?.purpose ?? tpl?.note_default ?? '').trim();
   }
 
-  // 把模板的欄位名稱對應成與課程表單一致的鍵名，讓兩邊共用同一個渲染器
   function templateToCourseValueMap(tpl) {
     if (!tpl) return {};
     return {
@@ -131,11 +131,9 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
     return '';
   }
 
-  // 共用表單欄位渲染器（課程表單與模板彈窗表單 100% 同步）
   function renderFieldInput(key, idPrefix, sourceObj, isTemplateMode = false) {
     const meta = fieldMeta[key] || { label: key, inputType: 'text', required: false, options: [] };
     const label = esc(meta.label || key);
-    // 模板彈窗裡「上課日期」與「課程名稱」放寬為非必填，避免模板一定要綁死日期
     const isRequired = isTemplateMode && (key === 'course_date' || key === 'course_name')
       ? false
       : Boolean(meta.required);
@@ -231,8 +229,8 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
     return `
       <div style="background:#f8fafc; border:1px solid var(--border); border-radius:8px; padding:10px; margin-bottom:12px;">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
-          <strong style="font-size:0.88rem;">課程欄位與下拉式清單維護（排除系統／自動計算欄位）</strong>
-          <button type="button" id="cf-save-meta-btn" class="btn btn-sm btn-success">儲存欄位設定</button>
+          <strong style="font-size:0.88rem;">課程欄位與下拉清單維護</strong>
+          <button type="button" id="cf-save-meta-btn" class="btn btn-sm btn-success">儲存設定</button>
         </div>
         <div style="display:flex; flex-direction:column; gap:8px; max-height:320px; overflow-y:auto;">
           ${EDITABLE_COURSE_KEYS.map((key) => {
@@ -247,7 +245,7 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
                     `<option value="${t}" ${m.inputType === t ? 'selected' : ''}>${t}</option>`
                   ).join('')}
                 </select>
-                <input type="text" class="cfm-opts" value="${esc(optsText)}" placeholder="下拉選項（頓號/逗號分隔，可留空沿用代碼表）" style="padding:4px 6px; font-size:0.8rem;" />
+                <input type="text" class="cfm-opts" value="${esc(optsText)}" placeholder="下拉選項" style="padding:4px 6px; font-size:0.8rem;" />
                 <label style="display:flex; align-items:center; gap:4px; margin:0; font-size:0.78rem;">
                   <input type="checkbox" class="cfm-req" style="width:auto;" ${m.required ? 'checked' : ''} /> 必填
                 </label>
@@ -277,7 +275,7 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
       else el.value = String(v);
     };
     EDITABLE_COURSE_KEYS.forEach((k) => {
-      if (k === 'course_date') return; // 套用模板時不覆蓋上課日期
+      if (k === 'course_date') return;
       setVal(k, map[k]);
     });
   }
@@ -285,7 +283,7 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
   function openTemplateFormModal(q, initialId = '') {
     document.getElementById('tpl-form-modal')?.remove();
     if (!templates.length) {
-      return alert('目前尚未建立任何模板，請先填寫模板名稱與用途後按「存為新模板」。');
+      return alert('目前尚未建立任何模板');
     }
 
     let activeTplId = initialId || (q('#ac-tpl-select')?.value || '') || String(templates[0].template_id);
@@ -322,15 +320,15 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
 
             <div class="form-group" style="grid-column:1 / -1;">
               <label for="tfm-tpl-purpose">模板用途</label>
-              <textarea id="tfm-tpl-purpose" rows="2" placeholder="說明此模板適用的課程類型或情境...">${esc(purposeVal)}</textarea>
+              <textarea id="tfm-tpl-purpose" rows="2">${esc(purposeVal)}</textarea>
             </div>
 
             ${EDITABLE_COURSE_KEYS.map((k) => renderFieldInput(k, 'tfm', tplValues, true)).join('')}
 
             <div class="form-group" style="grid-column:1 / -1; display:flex; gap:8px; flex-wrap:wrap; justify-content:space-between; margin-top:6px;">
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                <button type="submit" class="btn btn-sm btn-success">儲存模板修改</button>
-                <button type="button" id="tfm-apply" class="btn btn-sm">套用至課程表單</button>
+                <button type="submit" class="btn btn-sm btn-success">儲存模板</button>
+                <button type="button" id="tfm-apply" class="btn btn-sm">套用至表單</button>
               </div>
               <button type="button" id="tfm-delete" class="btn btn-sm btn-danger">刪除模板</button>
             </div>
@@ -420,7 +418,7 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
           return;
         }
 
-        const ref = await apiFetch('/api/admin/templates');
+        const ref = await apiFetch(`/api/admin/templates?_t=${Date.now()}`);
         if (ref.ok && Array.isArray(ref.data?.templates)) {
           templates = ref.data.templates;
           refreshTemplateSelect(q);
@@ -429,7 +427,7 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
         const afterMsg = modal.querySelector('#tfm-msg');
         if (afterMsg) {
           afterMsg.className = 'msg ok';
-          afterMsg.textContent = '已儲存模板修改';
+          afterMsg.textContent = '已儲存';
         }
       });
     };
@@ -442,7 +440,7 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
     adminContainer.innerHTML = `
       <section class="card desktop-only">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
-          <h3 style="margin:0;">維護面板：${editingCourse ? `編輯課程（${esc(editingCourse.course_id)}）` : '新增課程'}</h3>
+          <h3 style="margin:0;">${editingCourse ? `編輯課程（${esc(editingCourse.course_id)}）` : '新增課程'}</h3>
           <div style="display:flex; gap:6px;">
             <button type="button" id="cf-toggle-meta" class="btn btn-sm btn-secondary">下拉式清單維護</button>
             <button type="button" id="adm-close-panel" class="btn btn-sm btn-secondary">關閉</button>
@@ -464,7 +462,7 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
 
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
             <input id="ac-new-tpl-name" type="text" placeholder="新模板名稱" style="width:auto; min-width:140px; padding:5px 8px; font-size:0.84rem;" />
-            <input id="ac-new-tpl-purpose" type="text" placeholder="模板用途（例如：每月院內藥事研討會）" style="flex:1; min-width:180px; padding:5px 8px; font-size:0.84rem;" />
+            <input id="ac-new-tpl-purpose" type="text" placeholder="模板用途" style="flex:1; min-width:180px; padding:5px 8px; font-size:0.84rem;" />
             <button type="button" id="ac-save-tpl" class="btn btn-sm">存為新模板</button>
           </div>
         </div>
@@ -475,8 +473,8 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
 
           <div class="form-group" style="grid-column:1 / -1; display:flex; gap:8px; flex-wrap:wrap;">
             <button type="submit" class="btn btn-sm btn-success">儲存課程</button>
-            <button type="button" id="ac-new-mode" class="btn btn-sm btn-secondary">切回新增模式</button>
-            ${editingCourse ? `<button type="button" id="ac-delete-btn" class="btn btn-sm btn-danger">刪除這門課</button>` : ''}
+            <button type="button" id="ac-new-mode" class="btn btn-sm btn-secondary">新增模式</button>
+            ${editingCourse ? `<button type="button" id="ac-delete-btn" class="btn btn-sm btn-danger">刪除課程</button>` : ''}
             <span id="ac-msg" class="msg" style="margin:0; align-self:center;"></span>
           </div>
         </form>
@@ -516,11 +514,12 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
         const afterMsg = q('#ac-msg');
         if (afterMsg) {
           afterMsg.className = 'msg ok';
-          afterMsg.textContent = res.data?.message || '已儲存欄位設定';
+          afterMsg.textContent = res.data?.message || '已儲存';
         }
+        if (typeof refreshDisplay === 'function') await refreshDisplay();
       } else if (msg) {
         msg.className = 'msg err';
-        msg.textContent = res.data?.error || '儲存欄位設定失敗';
+        msg.textContent = res.data?.error || '儲存失敗';
       }
     });
 
@@ -531,7 +530,7 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
     q('#ac-apply-tpl')?.addEventListener('click', () => {
       const tplId = q('#ac-tpl-select')?.value || '';
       const tpl = templates.find((t) => String(t.template_id) === tplId);
-      if (!tpl) return alert('請先選擇要套用的模板');
+      if (!tpl) return alert('請先選擇模板');
       applyTemplateToCourseForm(q, tpl);
     });
 
@@ -582,9 +581,9 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
       if (q('#ac-new-tpl-purpose')) q('#ac-new-tpl-purpose').value = '';
       if (msg) {
         msg.className = 'msg ok';
-        msg.textContent = `已建立模板「${tplName}」`;
+        msg.textContent = `已建立「${tplName}」`;
       }
-      const refreshTpl = await apiFetch('/api/admin/templates');
+      const refreshTpl = await apiFetch(`/api/admin/templates?_t=${Date.now()}`);
       if (refreshTpl.ok && Array.isArray(refreshTpl.data?.templates)) {
         templates = refreshTpl.data.templates;
         refreshTemplateSelect(q);
@@ -593,7 +592,7 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
 
     q('#ac-delete-btn')?.addEventListener('click', async () => {
       if (!editingCourse?.course_id) return;
-      if (!confirm('確定刪除此課程？（將同步刪除該課程相關簽到紀錄）')) return;
+      if (!confirm('確定刪除此課程？')) return;
       const r = await apiFetch(`/api/admin/courses/${encodeURIComponent(editingCourse.course_id)}`, { method: 'DELETE' });
       const msg = q('#ac-msg');
       if (!r.ok) {
