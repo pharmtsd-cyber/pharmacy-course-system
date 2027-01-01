@@ -1,4 +1,3 @@
-```javascript
 import { apiFetch } from './api.js';
 
 function getTodayStrTw() {
