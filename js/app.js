@@ -18,6 +18,8 @@ import { renderProfilePage } from './profile.js';
 import { renderQrDisplayPane } from './admin-qr-display.js';
 import { renderUserListAdminPane } from './system-admin.js';
 
+const PENDING_QR_KEY = 'femh_pending_qr_token';
+
 export function hasEduOrAdminRole(u) {
   if (!u) return false;
   return Boolean(
@@ -90,6 +92,50 @@ let activePaneCleanup = null;
 let handledQrTokenInUrl = false;
 let currentPageKey = 'home';
 
+function extractQrTokenFromLocation() {
+  const searchParams = new URLSearchParams(window.location.search);
+  let token = (searchParams.get('qr_token') || searchParams.get('token') || '').trim();
+  if (token) return token;
+
+  const rawHash = window.location.hash || '';
+  const qIdx = rawHash.indexOf('?');
+  if (qIdx >= 0) {
+    const hashParams = new URLSearchParams(rawHash.slice(qIdx + 1));
+    token = (hashParams.get('qr_token') || hashParams.get('token') || '').trim();
+  }
+  return token;
+}
+
+function capturePendingQrTokenIfPresent() {
+  const token = extractQrTokenFromLocation();
+  if (!token) return;
+  try {
+    sessionStorage.setItem(PENDING_QR_KEY, token);
+  } catch {}
+  if (window.location.search) {
+    const cleanHash = window.location.hash || '';
+    window.history.replaceState({}, '', `${window.location.pathname}${cleanHash}`);
+  }
+}
+
+function consumePendingQrToken() {
+  const fromUrl = extractQrTokenFromLocation();
+  if (fromUrl) {
+    try {
+      sessionStorage.removeItem(PENDING_QR_KEY);
+    } catch {}
+    return fromUrl;
+  }
+  try {
+    const saved = (sessionStorage.getItem(PENDING_QR_KEY) || '').trim();
+    if (saved) {
+      sessionStorage.removeItem(PENDING_QR_KEY);
+      return saved;
+    }
+  } catch {}
+  return '';
+}
+
 function runActivePaneCleanup() {
   if (typeof activePaneCleanup === 'function') {
     try {
@@ -102,7 +148,7 @@ function runActivePaneCleanup() {
 async function ensureAllUsersIfNeeded(canMaintain) {
   if (!canMaintain) return [];
   if (cachedAllUsers.length > 0) return cachedAllUsers;
-  const res = await apiFetch('/api/admin/users');
+  const res = await apiFetch(`/api/admin/users?_t=${Date.now()}`);
   if (res.ok && Array.isArray(res.data?.users)) {
     cachedAllUsers = res.data.users;
   }
@@ -299,12 +345,13 @@ export function openChangePasswordModal(realUser) {
 
 async function handleScannedQrTokenIfPresent() {
   if (handledQrTokenInUrl) return false;
-  const params = new URLSearchParams(window.location.search);
-  const qrToken = (params.get('qr_token') || params.get('token') || '').trim();
+  const qrToken = consumePendingQrToken();
   if (!qrToken) return false;
 
   handledQrTokenInUrl = true;
-  window.history.replaceState({}, '', `${window.location.pathname}#courses`);
+  if (window.location.search || window.location.hash !== '#courses') {
+    window.history.replaceState({}, '', `${window.location.pathname}#courses`);
+  }
 
   const res = await apiFetch('/api/checkin', {
     method: 'POST',
@@ -470,6 +517,7 @@ window.addEventListener('hashchange', () => {
 async function init() {
   const realUser = getUser();
   if (!realUser) {
+    capturePendingQrTokenIfPresent();
     document.getElementById('login-view')?.classList.remove('hidden');
     document.getElementById('app-view')?.classList.add('hidden');
     return;
@@ -485,3 +533,4 @@ async function init() {
 }
 
 init();
+```[cite: 7]
