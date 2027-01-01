@@ -182,7 +182,7 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
     if (typeof refreshDisplay === 'function') await refreshDisplay();
   }
 
-  // 管理員：彈窗檢視單一課程的「已簽到 / 未簽到 / 待審核」人員清單與審核
+// 管理員：彈窗檢視單一課程的「已簽到 / 未簽到 / 審核清單」
   async function openAttendanceListModal(course, initialTab = 'attended') {
     document.getElementById('att-list-modal')?.remove();
     const modal = document.createElement('div');
@@ -190,8 +190,8 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
     modal.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:1002; display:flex; align-items:center; justify-content:center; padding:12px;';
     document.body.appendChild(modal);
 
-    let activeTab = initialTab;
-    let data = { attended: [], pending: [], unattended: [] };
+    let activeTab = initialTab === 'pending' ? 'review' : initialTab;
+    let data = { attended: [], review_list: [], unattended: [] };
 
     const loadAttData = async () => {
       modal.innerHTML = `<div class="card" style="max-width:680px; width:100%; margin:0;">載入名單中...</div>`;
@@ -208,7 +208,7 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
       }
       data = {
         attended: res.data.attended || [],
-        pending: res.data.pending || [],
+        review_list: res.data.review_list || [],
         unattended: res.data.unattended || []
       };
       drawAttModal();
@@ -260,21 +260,37 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
           `;
         }
 
-        // pending 待審核
-        if (!data.pending.length) return '<p style="color:var(--muted); margin:12px 0;">目前無待審核名單</p>';
-        return data.pending.map((r) => `
-          <div data-rec-card="${esc(r.record_id)}" style="border:1px solid var(--border); border-radius:8px; padding:10px; margin-top:8px; background:#fff; display:flex; flex-direction:column; gap:8px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-              <div><strong>${esc(r.user_name)}（${esc(r.user_id)}）</strong>｜${esc(r.department || '-')}｜${esc(r.checkin_type === 'duty_remote' ? '值班打卡' : '遠端打卡')}</div>
-              <span style="font-size:0.78rem; color:var(--muted);">${esc(r.checkin_time || '')}</span>
+        // review 審核清單（已核准 / 未核准 / 待審核都會一直保留在清單裡）
+        if (!data.review_list.length) return '<p style="color:var(--muted); margin:12px 0;">目前無需審核的紀錄</p>';
+        return data.review_list.map((r) => {
+          const isApproved = r.review_status === 'approved';
+          const isRejected = r.review_status === 'rejected';
+          const statusBadge = isApproved
+            ? `<span style="padding:2px 8px; border-radius:999px; font-size:0.76rem; font-weight:700; background:#dcfce7; color:#166534;">已核准</span>`
+            : (isRejected
+              ? `<span style="padding:2px 8px; border-radius:999px; font-size:0.76rem; font-weight:700; background:#fee2e2; color:#991b1b;">未核准</span>`
+              : `<span style="padding:2px 8px; border-radius:999px; font-size:0.76rem; font-weight:700; background:#fef3c7; color:#92400e;">待審核</span>`);
+
+          return `
+            <div data-rec-card="${esc(r.record_id)}" style="border:1px solid var(--border); border-radius:8px; padding:10px; margin-top:8px; background:#fff; display:flex; flex-direction:column; gap:8px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+                <div>
+                  ${statusBadge}
+                  <strong style="margin-left:6px;">${esc(r.user_name)}（${esc(r.user_id)}）</strong>｜${esc(r.department || '-')}｜${esc(r.checkin_type === 'duty_remote' ? '值班打卡' : '遠端打卡')}
+                </div>
+                <span style="font-size:0.78rem; color:var(--muted);">${esc(r.checkin_time || '')}</span>
+              </div>
+              <input type="text" class="alm-note-input" placeholder="審核理由備註（note）" value="${esc(r.review_note || '')}" />
+              <div style="display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm ${isApproved ? 'btn-success' : 'btn-secondary'} alm-decide-btn" data-id="${esc(r.record_id)}" data-decision="approved">核准</button>
+                <button type="button" class="btn btn-sm ${isRejected ? 'btn-danger' : 'btn-secondary'} alm-decide-btn" data-id="${esc(r.record_id)}" data-decision="rejected">未核准</button>
+                ${(isApproved || isRejected)
+                  ? `<button type="button" class="btn btn-sm alm-decide-btn" data-id="${esc(r.record_id)}" data-decision="${esc(r.review_status)}">僅儲存備註</button>`
+                  : ''}
+              </div>
             </div>
-            <input type="text" class="alm-note-input" placeholder="審核理由備註（不通過時建議填寫，該同仁將看到此理由）" value="${esc(r.review_note || '')}" />
-            <div style="display:flex; gap:8px; justify-content:flex-end;">
-              <button type="button" class="btn btn-sm btn-success alm-decide-btn" data-id="${esc(r.record_id)}" data-decision="approved">通過</button>
-              <button type="button" class="btn btn-sm btn-danger alm-decide-btn" data-id="${esc(r.record_id)}" data-decision="rejected">不通過</button>
-            </div>
-          </div>
-        `).join('');
+          `;
+        }).join('');
       };
 
       modal.innerHTML = `
@@ -290,7 +306,7 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
           <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
             <button type="button" class="btn btn-sm ${activeTab === 'attended' ? '' : 'btn-secondary'} alm-tab" data-tab="attended">已簽到（${data.attended.length}）</button>
             <button type="button" class="btn btn-sm ${activeTab === 'unattended' ? '' : 'btn-secondary'} alm-tab" data-tab="unattended">未簽到（${data.unattended.length}）</button>
-            <button type="button" class="btn btn-sm ${activeTab === 'pending' ? '' : 'btn-secondary'} alm-tab" data-tab="pending">待審核（${data.pending.length}）</button>
+            <button type="button" class="btn btn-sm ${activeTab === 'review' ? '' : 'btn-secondary'} alm-tab" data-tab="review">審核清單（${data.review_list.length}）</button>
           </div>
 
           <div>${renderRows()}</div>
@@ -322,7 +338,7 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
           });
 
           if (!res.ok) {
-            alert(res.data?.error || '審核失敗');
+            alert(res.data?.error || '儲存失敗');
             return;
           }
 
@@ -646,7 +662,7 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
               <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
                 <button type="button" class="btn btn-sm btn-secondary desktop-only" data-att-cid="${esc(c.course_id)}" data-att-tab="attended">已簽到 ${counts.attended}</button>
                 <button type="button" class="btn btn-sm btn-secondary desktop-only" data-att-cid="${esc(c.course_id)}" data-att-tab="unattended">未簽到 ${counts.unattended}</button>
-                <button type="button" class="btn btn-sm ${counts.pending > 0 ? '' : 'btn-secondary'} desktop-only" data-att-cid="${esc(c.course_id)}" data-att-tab="pending">待審核 ${counts.pending}</button>
+                <button type="button" class="btn btn-sm ${counts.pending > 0 ? '' : 'btn-secondary'} desktop-only" data-att-cid="${esc(c.course_id)}" data-att-tab="review">審核清單 ${counts.reviewTotal ?? counts.pending ?? 0}</button>
               </div>
             ` : ''}
           </div>
