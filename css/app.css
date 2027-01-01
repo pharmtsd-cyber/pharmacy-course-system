@@ -379,3 +379,10 @@ th {
     padding: 0 !important;
   }
 }
+
+@media (max-width: 768px) {
+  .desktop-only,
+  #admin-pane {
+    display: none !important;
+  }
+}
