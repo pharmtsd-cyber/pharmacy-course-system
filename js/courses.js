@@ -65,23 +65,19 @@ function renderCheckinStatusBadge(c) {
 }
 
 function getCourseLinks(c) {
-  const list = [];
-  if (c?.extra_links_json) {
-    try {
-      const parsed = JSON.parse(c.extra_links_json);
-      if (Array.isArray(parsed)) {
-        for (const item of parsed) {
-          const title = String(item?.title ?? item?.label ?? '').trim();
-          const url = String(item?.url ?? '').trim();
-          if (url) list.push({ title: title || '連結', url });
-        }
-      }
-    } catch {}
+  if (!c?.extra_links_json) return [];
+  try {
+    const parsed = JSON.parse(c.extra_links_json);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map((item) => ({
+        title: String(item?.title ?? item?.label ?? '連結').trim() || '連結',
+        url: String(item?.url ?? '').trim()
+      }))
+      .filter((x) => x.url);
+  } catch {
+    return [];
   }
-  if (c?.course_link) list.push({ title: '課程連結', url: String(c.course_link).trim() });
-  if (c?.attachment_url) list.push({ title: '講義／附件', url: String(c.attachment_url).trim() });
-  if (c?.survey_url) list.push({ title: '課後問卷', url: String(c.survey_url).trim() });
-  return list;
 }
 
 function renderCourseLinkButtons(c) {
