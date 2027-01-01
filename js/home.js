@@ -1,6 +1,14 @@
 import { apiFetch } from './api.js';
 import { API_BASE } from './config.js';
 
+function esc(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
 function resolveFileUrl(key) {
   if (!key) return '';
   if (/^https?:\/\//i.test(key)) return key;
@@ -18,8 +26,8 @@ async function uploadImageIfSelected(fileInput) {
   return upRes.data?.key || '';
 }
 
-export async function renderHomePage(container, { realUser, canMaintain, openAdmin, refreshDisplay }) {
-  const allowEdit = Boolean(canMaintain);
+export async function renderHomePage(container, { realUser, canMaintain, isMobile, openAdmin, refreshDisplay }) {
+  const allowEdit = Boolean(canMaintain && !isMobile);
 
   const [wRes, aRes] = await Promise.all([
     apiFetch('/api/welcome'),
@@ -30,22 +38,20 @@ export async function renderHomePage(container, { realUser, canMaintain, openAdm
   const list = aRes.ok ? (aRes.data?.announcements || []) : [];
 
   container.innerHTML = `
-    <!-- 公布欄（顯示畫面） -->
     <section class="card">
       <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
         <div>
-          <h2 style="margin:0;">${w.hero_title || '亞東醫院藥學部｜課程簽到與學習歷程系統'}</h2>
-          <div style="color:var(--muted); margin-top:4px;">${w.hero_subtitle || ''}</div>
+          <h2 style="margin:0;">${esc(w.hero_title || '亞東醫院藥學部｜課程簽到與學習歷程系統')}</h2>
+          ${w.hero_subtitle ? `<div style="color:var(--muted); margin-top:4px;">${esc(w.hero_subtitle)}</div>` : ''}
         </div>
         ${allowEdit ? `<button type="button" id="btn-edit-bulletin" class="btn btn-sm btn-secondary desktop-only">編輯此區塊</button>` : ''}
       </div>
 
       ${w.banner_r2_key ? `<img src="${resolveFileUrl(w.banner_r2_key)}" alt="公布欄橫幅" style="width:100%; max-height:240px; object-fit:cover; border-radius:10px; margin-top:12px;" />` : ''}
 
-      <div style="background:#f8fafc; padding:12px; border-radius:8px; white-space:pre-line; margin-top:12px;">${w.announcement_text || '目前無公布欄內容'}</div>
+      <div style="background:#f8fafc; padding:12px; border-radius:8px; white-space:pre-line; margin-top:12px;">${esc(w.announcement_text || '目前無公布欄內容')}</div>
     </section>
 
-    <!-- 最新公告（顯示畫面） -->
     <section class="card">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
         <h3 style="margin:0;">最新公告</h3>
@@ -56,9 +62,9 @@ export async function renderHomePage(container, { realUser, canMaintain, openAdm
         ${list.length
           ? list.map((a) => `
               <div style="border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-bottom:10px;">
-                <div style="font-size:0.8rem; color:var(--muted);">${a.created_at || ''}｜${a.created_by_name || '藥學教育組'}</div>
-                <div style="font-weight:700; font-size:1.02rem; margin:6px 0;">${a.title}</div>
-                <div style="white-space:pre-line; font-size:0.9rem;">${a.content}</div>
+                <div style="font-size:0.8rem; color:var(--muted);">${esc(a.created_at || '')}｜${esc(a.created_by_name || '藥學教育組')}</div>
+                <div style="font-weight:700; font-size:1.02rem; margin:6px 0;">${esc(a.title)}</div>
+                <div style="white-space:pre-line; font-size:0.9rem;">${esc(a.content)}</div>
                 ${a.image_r2_key ? `<img src="${resolveFileUrl(a.image_r2_key)}" alt="公告附圖" style="max-width:100%; max-height:320px; border-radius:8px; margin-top:8px;" />` : ''}
               </div>
             `).join('')
@@ -68,12 +74,12 @@ export async function renderHomePage(container, { realUser, canMaintain, openAdm
   `;
 
   if (allowEdit) {
-    document.getElementById('btn-edit-bulletin')?.addEventListener('click', () => {
+    container.querySelector('#btn-edit-bulletin')?.addEventListener('click', () => {
       openAdmin(renderBulletinEditorPane, { welcome: w, realUser, refreshDisplay });
     });
 
-    document.getElementById('btn-edit-announcements')?.addEventListener('click', () => {
-      openAdmin(renderAnnouncementsEditorPane, { announcements: list, realUser, refreshDisplay });
+    container.querySelector('#btn-edit-announcements')?.addEventListener('click', () => {
+      openAdmin(renderAnnouncementsEditorPane, { realUser, refreshDisplay });
     });
   }
 }
@@ -84,29 +90,29 @@ async function renderBulletinEditorPane(adminContainer, { payload, closeAdmin, r
   adminContainer.innerHTML = `
     <section class="card">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
-        <h3 style="margin:0;">維護面板：編輯公布欄</h3>
+        <h3 style="margin:0;">編輯公布欄</h3>
         <button type="button" id="adm-close-panel" class="btn btn-sm btn-secondary">關閉</button>
       </div>
 
       <form id="bulletin-edit-form">
         <div class="form-group">
           <label for="bf-title">主標題</label>
-          <input id="bf-title" type="text" value="${(w.hero_title || '').replace(/"/g, '&quot;')}" />
+          <input id="bf-title" type="text" value="${esc(w.hero_title || '')}" />
         </div>
         <div class="form-group">
           <label for="bf-sub">副標題</label>
-          <input id="bf-sub" type="text" value="${(w.hero_subtitle || '').replace(/"/g, '&quot;')}" />
+          <input id="bf-sub" type="text" value="${esc(w.hero_subtitle || '')}" />
         </div>
         <div class="form-group">
           <label for="bf-text">公布欄內容</label>
-          <textarea id="bf-text" rows="5">${w.announcement_text || ''}</textarea>
+          <textarea id="bf-text" rows="5">${esc(w.announcement_text || '')}</textarea>
         </div>
         <div class="form-group">
-          <label for="bf-banner">更換橫幅圖片（選填）</label>
+          <label for="bf-banner">橫幅圖片</label>
           <input id="bf-banner" type="file" accept="image/*" />
         </div>
         <div style="display:flex; gap:8px;">
-          <button type="submit" class="btn btn-sm btn-success">儲存並更新顯示畫面</button>
+          <button type="submit" class="btn btn-sm btn-success">儲存</button>
           <button type="button" id="bf-cancel" class="btn btn-sm btn-secondary">取消</button>
         </div>
         <div id="bf-msg" class="msg"></div>
@@ -114,42 +120,50 @@ async function renderBulletinEditorPane(adminContainer, { payload, closeAdmin, r
     </section>
   `;
 
-  document.getElementById('adm-close-panel').addEventListener('click', closeAdmin);
-  document.getElementById('bf-cancel').addEventListener('click', closeAdmin);
+  adminContainer.querySelector('#adm-close-panel')?.addEventListener('click', closeAdmin);
+  adminContainer.querySelector('#bf-cancel')?.addEventListener('click', closeAdmin);
 
-  document.getElementById('bulletin-edit-form').addEventListener('submit', async (e) => {
+  adminContainer.querySelector('#bulletin-edit-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const msg = document.getElementById('bf-msg');
-    msg.className = 'msg';
-    msg.textContent = '儲存中...';
+    const msg = adminContainer.querySelector('#bf-msg');
+    if (msg) {
+      msg.className = 'msg';
+      msg.textContent = '儲存中...';
+    }
 
     try {
       let banner_r2_key = w.banner_r2_key || '';
-      const uploaded = await uploadImageIfSelected(document.getElementById('bf-banner'));
+      const uploaded = await uploadImageIfSelected(adminContainer.querySelector('#bf-banner'));
       if (uploaded !== null) banner_r2_key = uploaded;
 
       const res = await apiFetch('/api/admin/welcome', {
         method: 'POST',
         body: JSON.stringify({
-          hero_title: document.getElementById('bf-title').value.trim(),
-          hero_subtitle: document.getElementById('bf-sub').value.trim(),
-          announcement_text: document.getElementById('bf-text').value,
+          hero_title: (adminContainer.querySelector('#bf-title')?.value || '').trim(),
+          hero_subtitle: (adminContainer.querySelector('#bf-sub')?.value || '').trim(),
+          announcement_text: adminContainer.querySelector('#bf-text')?.value || '',
           banner_r2_key
         })
       });
 
       if (!res.ok) {
-        msg.className = 'msg err';
-        msg.textContent = res.data?.error || '儲存失敗';
+        if (msg) {
+          msg.className = 'msg err';
+          msg.textContent = res.data?.error || '儲存失敗';
+        }
         return;
       }
 
-      msg.className = 'msg ok';
-      msg.textContent = '已更新公布欄';
+      if (msg) {
+        msg.className = 'msg ok';
+        msg.textContent = '已儲存';
+      }
       if (typeof refreshDisplay === 'function') await refreshDisplay();
     } catch (err) {
-      msg.className = 'msg err';
-      msg.textContent = err.message || '儲存失敗';
+      if (msg) {
+        msg.className = 'msg err';
+        msg.textContent = err.message || '儲存失敗';
+      }
     }
   });
 }
@@ -162,7 +176,7 @@ async function renderAnnouncementsEditorPane(adminContainer, { closeAdmin, refre
   adminContainer.innerHTML = `
     <section class="card">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
-        <h3 style="margin:0;">維護面板：最新公告（新增／編輯／刪除）</h3>
+        <h3 style="margin:0;">最新公告維護</h3>
         <button type="button" id="adm-close-panel" class="btn btn-sm btn-secondary">關閉</button>
       </div>
 
@@ -177,42 +191,44 @@ async function renderAnnouncementsEditorPane(adminContainer, { closeAdmin, refre
           <textarea id="af-content" rows="4" required placeholder="輸入公告內容"></textarea>
         </div>
         <div class="form-group">
-          <label for="af-image">附圖（選填）</label>
+          <label for="af-image">附圖</label>
           <input id="af-image" type="file" accept="image/*" />
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button type="submit" class="btn btn-sm btn-success">儲存公告</button>
-          <button type="button" id="af-reset" class="btn btn-sm btn-secondary">切回新增模式</button>
+          <button type="button" id="af-reset" class="btn btn-sm btn-secondary">新增模式</button>
         </div>
         <div id="af-msg" class="msg"></div>
       </form>
 
-      <h4 style="margin:0 0 8px;">既有公告清單</h4>
+      <h4 style="margin:0 0 8px;">公告清單</h4>
       <div id="af-list">載入中...</div>
     </section>
   `;
 
-  document.getElementById('adm-close-panel').addEventListener('click', closeAdmin);
+  adminContainer.querySelector('#adm-close-panel')?.addEventListener('click', closeAdmin);
 
   function resetForm() {
     editingId = '';
     existingImageKey = '';
-    document.getElementById('ann-form-mode').textContent = '新增公告';
-    document.getElementById('ann-edit-form').reset();
+    const modeEl = adminContainer.querySelector('#ann-form-mode');
+    if (modeEl) modeEl.textContent = '新增公告';
+    adminContainer.querySelector('#ann-edit-form')?.reset();
   }
 
   function drawList() {
-    const listEl = document.getElementById('af-list');
+    const listEl = adminContainer.querySelector('#af-list');
+    if (!listEl) return;
     listEl.innerHTML = items.length
       ? items.map((a) => `
           <div style="border:1px solid var(--border); border-radius:8px; padding:10px; margin-bottom:8px; display:flex; justify-content:space-between; gap:8px; align-items:center;">
             <div style="min-width:0;">
-              <div style="font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${a.title}</div>
-              <div style="font-size:0.78rem; color:var(--muted);">${a.created_at || ''}</div>
+              <div style="font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(a.title)}</div>
+              <div style="font-size:0.78rem; color:var(--muted);">${esc(a.created_at || '')}</div>
             </div>
             <div style="display:flex; gap:6px; flex-shrink:0;">
-              <button type="button" class="btn btn-sm btn-secondary" data-edit-a="${a.announcement_id}">編輯</button>
-              <button type="button" class="btn btn-sm btn-danger" data-del-a="${a.announcement_id}">刪除</button>
+              <button type="button" class="btn btn-sm btn-secondary" data-edit-a="${esc(a.announcement_id)}">編輯</button>
+              <button type="button" class="btn btn-sm btn-danger" data-del-a="${esc(a.announcement_id)}">刪除</button>
             </div>
           </div>
         `).join('')
@@ -224,10 +240,14 @@ async function renderAnnouncementsEditorPane(adminContainer, { closeAdmin, refre
         if (!target) return;
         editingId = target.announcement_id;
         existingImageKey = target.image_r2_key || '';
-        document.getElementById('ann-form-mode').textContent = `編輯公告（${editingId}）`;
-        document.getElementById('af-title').value = target.title || '';
-        document.getElementById('af-content').value = target.content || '';
-        document.getElementById('af-image').value = '';
+        const modeEl = adminContainer.querySelector('#ann-form-mode');
+        if (modeEl) modeEl.textContent = `編輯公告（${editingId}）`;
+        const titleEl = adminContainer.querySelector('#af-title');
+        const contentEl = adminContainer.querySelector('#af-content');
+        const imgEl = adminContainer.querySelector('#af-image');
+        if (titleEl) titleEl.value = target.title || '';
+        if (contentEl) contentEl.value = target.content || '';
+        if (imgEl) imgEl.value = '';
       });
     });
 
@@ -245,28 +265,31 @@ async function renderAnnouncementsEditorPane(adminContainer, { closeAdmin, refre
   }
 
   async function reloadListAndDisplay() {
+    items = [];
     const res = await apiFetch('/api/announcements');
     items = res.ok ? (res.data?.announcements || []) : [];
     drawList();
     if (typeof refreshDisplay === 'function') await refreshDisplay();
   }
 
-  document.getElementById('af-reset').addEventListener('click', resetForm);
+  adminContainer.querySelector('#af-reset')?.addEventListener('click', resetForm);
 
-  document.getElementById('ann-edit-form').addEventListener('submit', async (e) => {
+  adminContainer.querySelector('#ann-edit-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const msg = document.getElementById('af-msg');
-    msg.className = 'msg';
-    msg.textContent = '儲存中...';
+    const msg = adminContainer.querySelector('#af-msg');
+    if (msg) {
+      msg.className = 'msg';
+      msg.textContent = '儲存中...';
+    }
 
     try {
       let image_r2_key = existingImageKey;
-      const uploaded = await uploadImageIfSelected(document.getElementById('af-image'));
+      const uploaded = await uploadImageIfSelected(adminContainer.querySelector('#af-image'));
       if (uploaded !== null) image_r2_key = uploaded;
 
       const payloadBody = {
-        title: document.getElementById('af-title').value.trim(),
-        content: document.getElementById('af-content').value.trim(),
+        title: (adminContainer.querySelector('#af-title')?.value || '').trim(),
+        content: (adminContainer.querySelector('#af-content')?.value || '').trim(),
         image_r2_key
       };
 
@@ -281,18 +304,24 @@ async function renderAnnouncementsEditorPane(adminContainer, { closeAdmin, refre
           });
 
       if (!res.ok) {
-        msg.className = 'msg err';
-        msg.textContent = res.data?.error || '儲存失敗';
+        if (msg) {
+          msg.className = 'msg err';
+          msg.textContent = res.data?.error || '儲存失敗';
+        }
         return;
       }
 
-      msg.className = 'msg ok';
-      msg.textContent = editingId ? '已更新公告' : '已新增公告';
+      if (msg) {
+        msg.className = 'msg ok';
+        msg.textContent = editingId ? '已更新公告' : '已新增公告';
+      }
       resetForm();
       await reloadListAndDisplay();
     } catch (err) {
-      msg.className = 'msg err';
-      msg.textContent = err.message || '儲存失敗';
+      if (msg) {
+        msg.className = 'msg err';
+        msg.textContent = err.message || '儲存失敗';
+      }
     }
   });
 
