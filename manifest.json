@@ -1,0 +1,28 @@
+{
+  "name": "亞東醫院藥學部｜課程簽到與學習歷程系統",
+  "short_name": "亞東藥學教育",
+  "description": "亞東醫院藥學部課程行事曆、簽到與學習歷程系統",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f1f5f9",
+  "theme_color": "#0284c7",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "./femh-pharmacy-logo.png",
+      "sizes": "64x64",
+      "type": "image/png"
+    },
+    {
+      "src": "./femh-pharmacy-logo.png",
+      "sizes": "128x128",
+      "type": "image/png"
+    },
+    {
+      "src": "./femh-pharmacy-logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
