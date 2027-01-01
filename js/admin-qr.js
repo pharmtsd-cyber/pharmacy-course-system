@@ -43,9 +43,6 @@ function parseCourseLinks(obj) {
       }
     } catch {}
   }
-  if (obj?.course_link) result.push({ title: '課程連結', url: String(obj.course_link).trim() });
-  if (obj?.attachment_url) result.push({ title: '講義／附件', url: String(obj.attachment_url).trim() });
-  if (obj?.survey_url) result.push({ title: '課後問卷', url: String(obj.survey_url).trim() });
   return result;
 }
 
@@ -327,19 +324,19 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
     `;
   }
 
-  function refreshTemplateSelect(q) {
-    const sel = q('#ac-tpl-select');
+  function refreshTemplateSelect() {
+    const sel = adminContainer.querySelector('#ac-tpl-select');
     if (sel) {
       sel.innerHTML = `<option value="">-- 選擇套用模板 --</option>` +
         templates.map((t) => `<option value="${esc(t.template_id)}">${esc(t.template_name)}</option>`).join('');
     }
   }
 
-  function applyTemplateToCourseForm(q, tpl) {
+  function applyTemplateToCourseForm(tpl) {
     if (!tpl) return;
     const map = templateToCourseValueMap(tpl);
     const setVal = (key, v) => {
-      const el = q(`#cf-${key}`);
+      const el = adminContainer.querySelector(`#cf-${key}`);
       if (!el || v === undefined || v === null) return;
       if (el.type === 'checkbox') el.checked = Boolean(v);
       else el.value = String(v);
@@ -349,7 +346,7 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
       setVal(k, map[k]);
     });
 
-    const linksListEl = q('#cf-links-list');
+    const linksListEl = adminContainer.querySelector('#cf-links-list');
     if (linksListEl) {
       const links = parseCourseLinks(map);
       linksListEl.innerHTML = links.map((item) => `
@@ -363,13 +360,13 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
     }
   }
 
-  function openTemplateFormModal(q, initialId = '') {
+  function openTemplateFormModal(initialId = '') {
     document.getElementById('tpl-form-modal')?.remove();
     if (!templates.length) {
       return alert('目前尚未建立任何模板');
     }
 
-    let activeTplId = initialId || (q('#ac-tpl-select')?.value || '') || String(templates[0].template_id);
+    let activeTplId = initialId || (adminContainer.querySelector('#ac-tpl-select')?.value || '') || String(templates[0].template_id);
 
     const modal = document.createElement('div');
     modal.id = 'tpl-form-modal';
@@ -435,9 +432,9 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
 
       modal.querySelector('#tfm-apply')?.addEventListener('click', () => {
         const current = templates.find((x) => String(x.template_id) === activeTplId) || tpl;
-        const sel = q('#ac-tpl-select');
+        const sel = adminContainer.querySelector('#ac-tpl-select');
         if (sel) sel.value = String(current.template_id);
-        applyTemplateToCourseForm(q, current);
+        applyTemplateToCourseForm(current);
         modal.remove();
       });
 
@@ -453,7 +450,7 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
           return;
         }
         templates = templates.filter((x) => String(x.template_id) !== String(tpl.template_id));
-        refreshTemplateSelect(q);
+        refreshTemplateSelect();
         if (!templates.length) {
           modal.remove();
           return;
@@ -507,7 +504,7 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
         const ref = await apiFetch(`/api/admin/templates?_t=${Date.now()}`);
         if (ref.ok && Array.isArray(ref.data?.templates)) {
           templates = ref.data.templates;
-          refreshTemplateSelect(q);
+          refreshTemplateSelect();
         }
         drawModal();
         const afterMsg = modal.querySelector('#tfm-msg');
@@ -620,11 +617,11 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
       const tplId = q('#ac-tpl-select')?.value || '';
       const tpl = templates.find((t) => String(t.template_id) === tplId);
       if (!tpl) return alert('請先選擇模板');
-      applyTemplateToCourseForm(q, tpl);
+      applyTemplateToCourseForm(tpl);
     });
 
     q('#ac-open-tpl-modal')?.addEventListener('click', () => {
-      openTemplateFormModal(q, q('#ac-tpl-select')?.value || '');
+      openTemplateFormModal(q('#ac-tpl-select')?.value || '');
     });
 
     q('#ac-save-tpl')?.addEventListener('click', async () => {
@@ -675,7 +672,7 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
       const refreshTpl = await apiFetch(`/api/admin/templates?_t=${Date.now()}`);
       if (refreshTpl.ok && Array.isArray(refreshTpl.data?.templates)) {
         templates = refreshTpl.data.templates;
-        refreshTemplateSelect(q);
+        refreshTemplateSelect();
       }
     });
 
