@@ -23,14 +23,87 @@ const EDITABLE_COURSE_KEYS = [
   'location_code',
   'expected_count',
   'report_code',
-  'course_link',
-  'attachment_url',
-  'survey_url',
   'allow_remote',
   'need_checkout',
   'description',
   'note'
 ];
+
+function parseCourseLinks(obj) {
+  const result = [];
+  if (obj?.extra_links_json) {
+    try {
+      const parsed = JSON.parse(obj.extra_links_json);
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          const title = String(item?.title ?? item?.label ?? '').trim();
+          const url = String(item?.url ?? '').trim();
+          if (url) result.push({ title: title || '連結', url });
+        }
+      }
+    } catch {}
+  }
+  if (obj?.course_link) result.push({ title: '課程連結', url: String(obj.course_link).trim() });
+  if (obj?.attachment_url) result.push({ title: '講義／附件', url: String(obj.attachment_url).trim() });
+  if (obj?.survey_url) result.push({ title: '課後問卷', url: String(obj.survey_url).trim() });
+  return result;
+}
+
+function renderDynamicLinksEditor(idPrefix, links = []) {
+  const items = Array.isArray(links) ? links : [];
+  return `
+    <div style="grid-column:1 / -1; border:1px solid var(--border); border-radius:8px; padding:10px; background:#f8fafc;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+        <span style="font-size:0.86rem; font-weight:700;">課程連結／教材／問卷</span>
+        <button type="button" id="${idPrefix}-add-link-btn" class="btn btn-sm">＋ 新增連結</button>
+      </div>
+      <div id="${idPrefix}-links-list" style="display:flex; flex-direction:column; gap:8px;">
+        ${items.map((item) => `
+          <div class="dyn-link-row" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <input type="text" class="dyn-link-title" value="${esc(item.title || '')}" placeholder="名稱（如：教材1、問卷）" style="width:160px; flex:0 1 160px;" />
+            <input type="text" class="dyn-link-url" value="${esc(item.url || '')}" placeholder="網址（https://... 或 R2 檔名）" style="flex:1; min-width:180px;" />
+            <button type="button" class="btn btn-sm btn-danger dyn-link-remove">移除</button>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function readDynamicLinksFromScope(scopeEl, idPrefix) {
+  const rows = scopeEl.querySelectorAll(`#${idPrefix}-links-list .dyn-link-row`);
+  const list = [];
+  rows.forEach((row) => {
+    const title = (row.querySelector('.dyn-link-title')?.value || '').trim();
+    const url = (row.querySelector('.dyn-link-url')?.value || '').trim();
+    if (url) list.push({ title: title || '連結', url });
+  });
+  return list;
+}
+
+function bindDynamicLinksEvents(scopeEl, idPrefix) {
+  const listEl = scopeEl.querySelector(`#${idPrefix}-links-list`);
+  const bindRemoveButtons = () => {
+    listEl?.querySelectorAll('.dyn-link-remove').forEach((btn) => {
+      btn.onclick = () => btn.closest('.dyn-link-row')?.remove();
+    });
+  };
+  bindRemoveButtons();
+
+  scopeEl.querySelector(`#${idPrefix}-add-link-btn`)?.addEventListener('click', () => {
+    if (!listEl) return;
+    const div = document.createElement('div');
+    div.className = 'dyn-link-row';
+    div.style.cssText = 'display:flex; gap:8px; flex-wrap:wrap; align-items:center;';
+    div.innerHTML = `
+      <input type="text" class="dyn-link-title" placeholder="名稱（如：教材1、問卷）" style="width:160px; flex:0 1 160px;" />
+      <input type="text" class="dyn-link-url" placeholder="網址（https://... 或 R2 檔名）" style="flex:1; min-width:180px;" />
+      <button type="button" class="btn btn-sm btn-danger dyn-link-remove">移除</button>
+    `;
+    listEl.appendChild(div);
+    bindRemoveButtons();
+  });
+}
 
 export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, refreshDisplay }) {
   const editingCourse = payload?.mode === 'edit' ? (payload?.course || null) : null;
@@ -82,13 +155,11 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
       location_code: tpl.location_code ?? '',
       expected_count: tpl.expected_count ?? defaultExpected,
       report_code: tpl.report_code ?? '',
-      course_link: tpl.course_link ?? '',
-      attachment_url: tpl.attachment_url ?? '',
-      survey_url: tpl.survey_url ?? '',
       allow_remote: tpl.allow_remote ? 1 : 0,
       need_checkout: tpl.need_checkout ? 1 : 0,
       description: tpl.description ?? '',
-      note: tpl.note_default ?? getTemplatePurpose(tpl)
+      note: tpl.note_default ?? getTemplatePurpose(tpl),
+      extra_links_json: tpl.extra_links_json ?? '[]'
     };
   }
 
@@ -198,6 +269,7 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
       if (!el) return '';
       return el.type === 'checkbox' ? el.checked : el.value;
     };
+    const extraLinks = readDynamicLinksFromScope(scopeEl, idPrefix);
     return {
       course_name: String(readVal('course_name') || '').trim(),
       instructor: String(readVal('instructor') || '').trim(),
@@ -213,13 +285,12 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
       location_code: String(readVal('location_code') || '').trim() || null,
       expected_count: Number(readVal('expected_count')) || 0,
       report_code: String(readVal('report_code') || '').trim(),
-      course_link: String(readVal('course_link') || '').trim(),
-      attachment_url: String(readVal('attachment_url') || '').trim(),
-      survey_url: String(readVal('survey_url') || '').trim(),
       allow_remote: Boolean(readVal('allow_remote')),
       need_checkout: Boolean(readVal('need_checkout')),
       description: String(readVal('description') || '').trim(),
-      note: String(readVal('note') || '').trim()
+      note: String(readVal('note') || '').trim(),
+      extra_links: extraLinks,
+      extra_links_json: JSON.stringify(extraLinks)
     };
   }
 
@@ -277,6 +348,19 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
       if (k === 'course_date') return;
       setVal(k, map[k]);
     });
+
+    const linksListEl = q('#cf-links-list');
+    if (linksListEl) {
+      const links = parseCourseLinks(map);
+      linksListEl.innerHTML = links.map((item) => `
+        <div class="dyn-link-row" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <input type="text" class="dyn-link-title" value="${esc(item.title || '')}" placeholder="名稱（如：教材1、問卷）" style="width:160px; flex:0 1 160px;" />
+          <input type="text" class="dyn-link-url" value="${esc(item.url || '')}" placeholder="網址（https://... 或 R2 檔名）" style="flex:1; min-width:180px;" />
+          <button type="button" class="btn btn-sm btn-danger dyn-link-remove">移除</button>
+        </div>
+      `).join('');
+      bindDynamicLinksEvents(adminContainer, 'cf');
+    }
   }
 
   function openTemplateFormModal(q, initialId = '') {
@@ -323,6 +407,7 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
             </div>
 
             ${EDITABLE_COURSE_KEYS.map((k) => renderFieldInput(k, 'tfm', tplValues, true)).join('')}
+            ${renderDynamicLinksEditor('tfm', parseCourseLinks(tplValues))}
 
             <div class="form-group" style="grid-column:1 / -1; display:flex; gap:8px; flex-wrap:wrap; justify-content:space-between; margin-top:6px;">
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -335,6 +420,8 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
           </form>
         </div>
       `;
+
+      bindDynamicLinksEvents(modal, 'tfm');
 
       modal.querySelector('#tfm-close')?.addEventListener('click', () => modal.remove());
       modal.addEventListener('click', (e) => {
@@ -396,11 +483,11 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
           host_unit_code: f.host_unit_code || '12700',
           location_code: f.location_code,
           expected_count: f.expected_count || defaultExpected,
-          attachment_url: f.attachment_url,
-          survey_url: f.survey_url,
           allow_remote: f.allow_remote,
           need_checkout: f.need_checkout,
-          description: f.description
+          description: f.description,
+          extra_links: f.extra_links,
+          extra_links_json: f.extra_links_json
         };
 
         const r = await apiFetch(`/api/admin/templates/${encodeURIComponent(tpl.template_id)}`, {
@@ -469,6 +556,7 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
         <form id="adm-course-form" class="grid-2">
           <input id="ac-id" type="hidden" value="${esc(editingCourse?.course_id || '')}" />
           ${EDITABLE_COURSE_KEYS.map((k) => renderFieldInput(k, 'cf', editingCourse, false)).join('')}
+          ${renderDynamicLinksEditor('cf', parseCourseLinks(editingCourse))}
 
           <div class="form-group" style="grid-column:1 / -1; display:flex; gap:8px; flex-wrap:wrap;">
             <button type="submit" class="btn btn-sm btn-success">儲存課程</button>
@@ -479,6 +567,8 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
         </form>
       </section>
     `;
+
+    bindDynamicLinksEvents(adminContainer, 'cf');
 
     const q = (sel) => adminContainer.querySelector(sel);
 
@@ -559,11 +649,11 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
           host_unit_code: f.host_unit_code || '12700',
           location_code: f.location_code,
           expected_count: f.expected_count || defaultExpected,
-          attachment_url: f.attachment_url,
-          survey_url: f.survey_url,
           allow_remote: f.allow_remote,
           need_checkout: f.need_checkout,
-          description: f.description
+          description: f.description,
+          extra_links: f.extra_links,
+          extra_links_json: f.extra_links_json
         })
       });
 
@@ -591,7 +681,7 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
 
     q('#ac-delete-btn')?.addEventListener('click', async () => {
       if (!editingCourse?.course_id) return;
-      if (!confirm('確定刪除此課程？')) return;
+      if (!confirm(`確定要刪除「${editingCourse.course_name || editingCourse.course_id}」嗎？\n\n刪除後將一併清除後台所有關聯資料（含簽到紀錄、現場 QR Code、追蹤清單），且無法復原！`)) return;
       const r = await apiFetch(`/api/admin/courses/${encodeURIComponent(editingCourse.course_id)}`, { method: 'DELETE' });
       const msg = q('#ac-msg');
       if (!r.ok) {
@@ -601,6 +691,7 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
         }
         return;
       }
+      alert(`已刪除課程，並同步清除 ${Number(r.data?.deleted_records_count || 0)} 筆關聯簽到紀錄`);
       if (typeof refreshDisplay === 'function') await refreshDisplay();
       closeAdmin();
     });
