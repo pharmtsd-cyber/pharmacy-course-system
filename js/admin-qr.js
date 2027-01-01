@@ -190,6 +190,14 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
     `;
   }
 
+  function refreshTemplateSelect(q) {
+    const sel = q('#ac-tpl-select');
+    if (sel) {
+      sel.innerHTML = `<option value="">-- 選擇套用模板 --</option>` +
+        templates.map((t) => `<option value="${esc(t.template_id)}">${esc(t.template_name)}</option>`).join('');
+    }
+  }
+
   function drawPanel() {
     adminContainer.innerHTML = `
       <section class="card desktop-only">
@@ -205,12 +213,13 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
 
         <div style="background:var(--surface-2, #f8fafc); border:1px solid var(--border); border-radius:8px; padding:10px; margin-bottom:12px; display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
           <span style="font-size:0.84rem; font-weight:700;">課程模板：</span>
-          <select id="ac-tpl-select" style="width:auto; min-width:170px; padding:5px 8px; font-size:0.84rem;">
+          <select id="ac-tpl-select" style="width:auto; min-width:160px; padding:5px 8px; font-size:0.84rem;">
             <option value="">-- 選擇套用模板 --</option>
             ${templates.map((t) => `<option value="${esc(t.template_id)}">${esc(t.template_name)}</option>`).join('')}
           </select>
           <button type="button" id="ac-apply-tpl" class="btn btn-sm btn-secondary">套用模板</button>
-          <input id="ac-new-tpl-name" type="text" placeholder="新模板名稱" style="width:auto; min-width:140px; padding:5px 8px; font-size:0.84rem;" />
+          <button type="button" id="ac-manage-tpl" class="btn btn-sm btn-secondary">模板管理</button>
+          <input id="ac-new-tpl-name" type="text" placeholder="新模板名稱" style="width:auto; min-width:130px; padding:5px 8px; font-size:0.84rem;" />
           <button type="button" id="ac-save-tpl" class="btn btn-sm">存為新模板</button>
         </div>
 
@@ -229,6 +238,37 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
     `;
 
     const q = (sel) => adminContainer.querySelector(sel);
+
+    const readFormValues = () => {
+      const readVal = (key) => {
+        const el = q(`#cf-${key}`);
+        if (!el) return '';
+        return el.type === 'checkbox' ? el.checked : el.value;
+      };
+      return {
+        course_name: String(readVal('course_name') || '').trim(),
+        instructor: String(readVal('instructor') || '').trim(),
+        course_date: String(readVal('course_date') || ''),
+        start_time: String(readVal('start_time') || ''),
+        end_time: String(readVal('end_time') || ''),
+        checkin_start: String(readVal('checkin_start') || '').trim() || null,
+        checkin_end: String(readVal('checkin_end') || '').trim() || null,
+        course_category: String(readVal('course_category') || '一般課程').trim(),
+        credit_code: String(readVal('credit_code') || '').trim() || null,
+        train_code: String(readVal('train_code') || '').trim() || null,
+        host_unit_code: String(readVal('host_unit_code') || '12700').trim(),
+        location_code: String(readVal('location_code') || '').trim() || null,
+        expected_count: Number(readVal('expected_count')) || 0,
+        report_code: String(readVal('report_code') || '').trim(),
+        course_link: String(readVal('course_link') || '').trim(),
+        attachment_url: String(readVal('attachment_url') || '').trim(),
+        survey_url: String(readVal('survey_url') || '').trim(),
+        allow_remote: Boolean(readVal('allow_remote')),
+        need_checkout: Boolean(readVal('need_checkout')),
+        description: String(readVal('description') || '').trim(),
+        note: String(readVal('note') || '').trim()
+      };
+    };
 
     q('#adm-close-panel')?.addEventListener('click', closeAdmin);
 
@@ -305,36 +345,129 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
       setVal('note', tpl.note_default || '');
     });
 
-    q('#ac-save-tpl')?.addEventListener('click', async () => {
-      const tplName = (q('#ac-new-tpl-name')?.value || q('#cf-course_name')?.value || '').trim();
-      if (!tplName) return alert('請輸入新模板名稱');
+    q('#ac-manage-tpl')?.addEventListener('click', () => {
+      document.getElementById('tpl-manage-modal')?.remove();
+      const modal = document.createElement('div');
+      modal.id = 'tpl-manage-modal';
+      modal.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:1001; display:flex; align-items:center; justify-content:center; padding:14px;';
 
-      const readVal = (key) => {
-        const el = q(`#cf-${key}`);
-        if (!el) return '';
-        return el.type === 'checkbox' ? el.checked : el.value;
+      const renderList = () => {
+        modal.innerHTML = `
+          <div class="card" style="max-width:660px; width:100%; max-height:85vh; overflow-y:auto; margin:0;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+              <h3 style="margin:0;">課程模板管理</h3>
+              <button type="button" id="tmm-close" class="btn btn-sm btn-secondary">關閉</button>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:8px;">
+              ${templates.map((t) => `
+                <div style="border:1px solid var(--border); border-radius:8px; padding:10px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+                  <div>
+                    <div style="font-weight:700;">${esc(t.template_name)}</div>
+                    <div style="font-size:0.82rem; color:var(--muted);">
+                      ${esc(t.start_time_default || '08:00')}-${esc(t.end_time_default || '09:00')}｜${esc(t.course_category || '')}｜積點：${esc(t.credit_code || '無')}
+                    </div>
+                  </div>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <button type="button" class="btn btn-sm btn-secondary" data-tpl-apply="${esc(t.template_id)}">套用</button>
+                    <button type="button" class="btn btn-sm" data-tpl-edit="${esc(t.template_id)}">更新為目前表單</button>
+                    <button type="button" class="btn btn-sm btn-danger" data-tpl-del="${esc(t.template_id)}">刪除</button>
+                  </div>
+                </div>
+              `).join('') || '<p style="color:var(--muted); text-align:center;">尚無任何模板</p>'}
+            </div>
+          </div>
+        `;
+
+        modal.querySelector('#tmm-close')?.addEventListener('click', () => modal.remove());
+
+        modal.querySelectorAll('[data-tpl-apply]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const sel = q('#ac-tpl-select');
+            if (sel) sel.value = btn.dataset.tplApply;
+            q('#ac-apply-tpl')?.click();
+            modal.remove();
+          });
+        });
+
+        modal.querySelectorAll('[data-tpl-edit]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const tid = btn.dataset.tplEdit;
+            const tpl = templates.find((x) => String(x.template_id) === tid);
+            if (!tpl) return;
+            const f = readFormValues();
+            const r = await apiFetch(`/api/admin/templates/${encodeURIComponent(tid)}`, {
+              method: 'PUT',
+              body: JSON.stringify({
+                template_name: tpl.template_name,
+                course_name_default: f.course_name || tpl.course_name_default || tpl.template_name,
+                instructor_default: f.instructor,
+                start_time_default: f.start_time || '08:00',
+                end_time_default: f.end_time || '09:00',
+                course_category: f.course_category || '一般課程',
+                credit_code: f.credit_code,
+                train_code: f.train_code,
+                host_unit_code: f.host_unit_code || '12700',
+                location_code: f.location_code,
+                expected_count: f.expected_count || defaultExpected,
+                attachment_url: f.attachment_url,
+                survey_url: f.survey_url,
+                allow_remote: f.allow_remote,
+                need_checkout: f.need_checkout,
+                description: f.description,
+                note_default: f.note
+              })
+            });
+            if (!r.ok) return alert(r.data?.error || '更新模板失敗');
+            const ref = await apiFetch('/api/admin/templates');
+            if (ref.ok && Array.isArray(ref.data?.templates)) {
+              templates = ref.data.templates;
+              refreshTemplateSelect(q);
+            }
+            renderList();
+          });
+        });
+
+        modal.querySelectorAll('[data-tpl-del]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            if (!confirm('確定刪除此模板？')) return;
+            const r = await apiFetch(`/api/admin/templates/${encodeURIComponent(btn.dataset.tplDel)}`, { method: 'DELETE' });
+            if (!r.ok) return alert(r.data?.error || '刪除模板失敗');
+            templates = templates.filter((x) => String(x.template_id) !== btn.dataset.tplDel);
+            refreshTemplateSelect(q);
+            renderList();
+          });
+        });
       };
+
+      renderList();
+      document.body.appendChild(modal);
+    });
+
+    q('#ac-save-tpl')?.addEventListener('click', async () => {
+      const f = readFormValues();
+      const tplName = (q('#ac-new-tpl-name')?.value || f.course_name || '').trim();
+      if (!tplName) return alert('請輸入新模板名稱');
 
       const res = await apiFetch('/api/admin/templates', {
         method: 'POST',
         body: JSON.stringify({
           template_name: tplName,
-          course_name_default: String(readVal('course_name') || tplName).trim(),
-          instructor_default: String(readVal('instructor') || '').trim(),
-          start_time_default: String(readVal('start_time') || '08:00'),
-          end_time_default: String(readVal('end_time') || '09:00'),
-          course_category: String(readVal('course_category') || '一般課程'),
-          credit_code: String(readVal('credit_code') || '').trim() || null,
-          train_code: String(readVal('train_code') || '').trim() || null,
-          host_unit_code: String(readVal('host_unit_code') || '12700').trim(),
-          location_code: String(readVal('location_code') || '').trim() || null,
-          expected_count: Number(readVal('expected_count')) || defaultExpected,
-          attachment_url: String(readVal('attachment_url') || '').trim(),
-          survey_url: String(readVal('survey_url') || '').trim(),
-          allow_remote: Boolean(readVal('allow_remote')),
-          need_checkout: Boolean(readVal('need_checkout')),
-          description: String(readVal('description') || '').trim(),
-          note_default: String(readVal('note') || '').trim()
+          course_name_default: f.course_name || tplName,
+          instructor_default: f.instructor,
+          start_time_default: f.start_time || '08:00',
+          end_time_default: f.end_time || '09:00',
+          course_category: f.course_category || '一般課程',
+          credit_code: f.credit_code,
+          train_code: f.train_code,
+          host_unit_code: f.host_unit_code || '12700',
+          location_code: f.location_code,
+          expected_count: f.expected_count || defaultExpected,
+          attachment_url: f.attachment_url,
+          survey_url: f.survey_url,
+          allow_remote: f.allow_remote,
+          need_checkout: f.need_checkout,
+          description: f.description,
+          note_default: f.note
         })
       });
 
@@ -355,11 +488,7 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
       const refreshTpl = await apiFetch('/api/admin/templates');
       if (refreshTpl.ok && Array.isArray(refreshTpl.data?.templates)) {
         templates = refreshTpl.data.templates;
-        const sel = q('#ac-tpl-select');
-        if (sel) {
-          sel.innerHTML = `<option value="">-- 選擇套用模板 --</option>` +
-            templates.map((t) => `<option value="${esc(t.template_id)}">${esc(t.template_name)}</option>`).join('');
-        }
+        refreshTemplateSelect(q);
       }
     });
 
@@ -382,35 +511,7 @@ export async function renderAdminQrPage(adminContainer, { payload, closeAdmin, r
     q('#adm-course-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const id = q('#ac-id')?.value.trim();
-      const readVal = (key) => {
-        const el = q(`#cf-${key}`);
-        if (!el) return '';
-        return el.type === 'checkbox' ? el.checked : el.value;
-      };
-
-      const body = {
-        course_name: String(readVal('course_name') || '').trim(),
-        instructor: String(readVal('instructor') || '').trim(),
-        course_date: String(readVal('course_date') || ''),
-        start_time: String(readVal('start_time') || ''),
-        end_time: String(readVal('end_time') || ''),
-        checkin_start: String(readVal('checkin_start') || '').trim() || null,
-        checkin_end: String(readVal('checkin_end') || '').trim() || null,
-        course_category: String(readVal('course_category') || '一般課程').trim(),
-        credit_code: String(readVal('credit_code') || '').trim() || null,
-        train_code: String(readVal('train_code') || '').trim() || null,
-        host_unit_code: String(readVal('host_unit_code') || '12700').trim(),
-        location_code: String(readVal('location_code') || '').trim() || null,
-        expected_count: Number(readVal('expected_count')) || 0,
-        report_code: String(readVal('report_code') || '').trim(),
-        course_link: String(readVal('course_link') || '').trim(),
-        attachment_url: String(readVal('attachment_url') || '').trim(),
-        survey_url: String(readVal('survey_url') || '').trim(),
-        allow_remote: Boolean(readVal('allow_remote')),
-        need_checkout: Boolean(readVal('need_checkout')),
-        description: String(readVal('description') || '').trim(),
-        note: String(readVal('note') || '').trim()
-      };
+      const body = readFormValues();
 
       const res = id
         ? await apiFetch(`/api/admin/courses/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) })
