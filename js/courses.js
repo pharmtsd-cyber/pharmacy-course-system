@@ -54,12 +54,27 @@ function renderCheckinStatusBadge(c) {
     return `<span style="display:inline-block; padding:2px 8px; border-radius:999px; font-size:0.78rem; font-weight:700; background:#fef3c7; color:#92400e;">待審核（${typeLabel}）</span>`;
   }
   if (rec.review_status === 'rejected') {
-    return `<span style="display:inline-block; padding:2px 8px; border-radius:999px; font-size:0.78rem; font-weight:700; background:#fee2e2; color:#991b1b;">未通過（${typeLabel}）</span>`;
+    const note = rec.review_note ? `：${esc(rec.review_note)}` : '';
+    return `<span style="display:inline-block; padding:2px 8px; border-radius:999px; font-size:0.78rem; font-weight:700; background:#fee2e2; color:#991b1b;">未通過（${typeLabel}）${note}</span>`;
   }
   if (c.need_checkout && !rec.checkout_time) {
     return `<span style="display:inline-block; padding:2px 8px; border-radius:999px; font-size:0.78rem; font-weight:700; background:#e0f2fe; color:#0369a1;">已簽到・待簽退（${typeLabel}）</span>`;
   }
   return `<span style="display:inline-block; padding:2px 8px; border-radius:999px; font-size:0.78rem; font-weight:700; background:#dcfce7; color:#166534;">已打卡（${typeLabel}）</span>`;
+}
+
+function renderCourseLinkButtons(c) {
+  const btns = [];
+  if (c.course_link) {
+    btns.push(`<a href="${esc(c.course_link)}" target="_blank" rel="noopener" class="btn btn-sm btn-secondary" data-stop="1">課程連結</a>`);
+  }
+  if (c.attachment_url) {
+    btns.push(`<a href="${resolveFileUrl(c.attachment_url)}" target="_blank" rel="noopener" class="btn btn-sm btn-secondary" data-stop="1">講義／附件</a>`);
+  }
+  if (c.survey_url) {
+    btns.push(`<a href="${esc(c.survey_url)}" target="_blank" rel="noopener" class="btn btn-sm btn-secondary" data-stop="1">課後問卷</a>`);
+  }
+  return btns.join('');
 }
 
 export async function renderCoursesPage(container, { user, realUser, canMaintain, isMobile, openAdmin, refreshDisplay }) {
@@ -153,15 +168,171 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
     if (e.target === modalEl) closeModal();
   });
 
-  async function deleteCourse(courseId) {
-    if (!confirm('確定刪除此課程？（將同步刪除該課程相關簽到紀錄）')) return;
+  async function deleteCourse(courseId, courseName = '') {
+    const label = courseName ? `「${courseName}」` : '此課程';
+    if (!confirm(`確定要刪除${label}嗎？\n\n刪除後將一併清除後台所有關聯資料（含簽到紀錄、現場 QR Code、追蹤清單），且無法復原！`)) return;
     const res = await apiFetch(`/api/admin/courses/${encodeURIComponent(courseId)}`, { method: 'DELETE' });
     if (!res.ok) {
       alert(res.data?.error || '刪除失敗');
       return;
     }
+    const delCount = Number(res.data?.deleted_records_count || 0);
+    alert(`已刪除課程，並同步清除 ${delCount} 筆關聯簽到紀錄`);
     allCourses = [];
     if (typeof refreshDisplay === 'function') await refreshDisplay();
+  }
+
+  // 管理員：彈窗檢視單一課程的「已簽到 / 未簽到 / 待審核」人員清單與審核
+  async function openAttendanceListModal(course, initialTab = 'attended') {
+    document.getElementById('att-list-modal')?.remove();
+    const modal = document.createElement('div');
+    modal.id = 'att-list-modal';
+    modal.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:1002; display:flex; align-items:center; justify-content:center; padding:12px;';
+    document.body.appendChild(modal);
+
+    let activeTab = initialTab;
+    let data = { attended: [], pending: [], unattended: [] };
+
+    const loadAttData = async () => {
+      modal.innerHTML = `<div class="card" style="max-width:680px; width:100%; margin:0;">載入名單中...</div>`;
+      const res = await apiFetch(`/api/admin/course-attendance/${encodeURIComponent(course.course_id)}?_t=${Date.now()}`);
+      if (!res.ok) {
+        modal.innerHTML = `
+          <div class="card" style="max-width:520px; width:100%; margin:0;">
+            <div class="msg err">${esc(res.data?.error || '讀取名單失敗')}</div>
+            <div style="margin-top:12px; text-align:right;"><button type="button" id="alm-close" class="btn btn-sm btn-secondary">關閉</button></div>
+          </div>
+        `;
+        modal.querySelector('#alm-close')?.addEventListener('click', () => modal.remove());
+        return;
+      }
+      data = {
+        attended: res.data.attended || [],
+        pending: res.data.pending || [],
+        unattended: res.data.unattended || []
+      };
+      drawAttModal();
+    };
+
+    const drawAttModal = () => {
+      const renderRows = () => {
+        if (activeTab === 'attended') {
+          if (!data.attended.length) return '<p style="color:var(--muted); margin:12px 0;">目前無已簽到人員</p>';
+          return `
+            <div class="table-scroll">
+              <table>
+                <thead><tr><th>員編</th><th>姓名</th><th>單位</th><th>方式</th><th>簽到時間</th></tr></thead>
+                <tbody>
+                  ${data.attended.map((r) => `
+                    <tr>
+                      <td>${esc(r.user_id)}</td>
+                      <td>${esc(r.user_name)}</td>
+                      <td>${esc(r.department || '-')}</td>
+                      <td>${esc(r.checkin_type === 'onsite' ? '現場' : (r.checkin_type === 'duty_remote' ? '值班' : '遠端'))}</td>
+                      <td>${esc(r.checkin_time || '-')}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          `;
+        }
+
+        if (activeTab === 'unattended') {
+          if (!data.unattended.length) return '<p style="color:var(--muted); margin:12px 0;">所有應到人員皆已處理</p>';
+          return `
+            <div class="table-scroll">
+              <table>
+                <thead><tr><th>員編</th><th>姓名</th><th>單位</th><th>學生身分</th><th>教師身分</th></tr></thead>
+                <tbody>
+                  ${data.unattended.map((u) => `
+                    <tr>
+                      <td>${esc(u.user_id)}</td>
+                      <td>${esc(u.user_name)}</td>
+                      <td>${esc(u.department || '-')}</td>
+                      <td>${esc(u.student_role || '-')}</td>
+                      <td>${esc(u.teacher_role || '-')}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          `;
+        }
+
+        // pending 待審核
+        if (!data.pending.length) return '<p style="color:var(--muted); margin:12px 0;">目前無待審核名單</p>';
+        return data.pending.map((r) => `
+          <div data-rec-card="${esc(r.record_id)}" style="border:1px solid var(--border); border-radius:8px; padding:10px; margin-top:8px; background:#fff; display:flex; flex-direction:column; gap:8px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+              <div><strong>${esc(r.user_name)}（${esc(r.user_id)}）</strong>｜${esc(r.department || '-')}｜${esc(r.checkin_type === 'duty_remote' ? '值班打卡' : '遠端打卡')}</div>
+              <span style="font-size:0.78rem; color:var(--muted);">${esc(r.checkin_time || '')}</span>
+            </div>
+            <input type="text" class="alm-note-input" placeholder="審核理由備註（不通過時建議填寫，該同仁將看到此理由）" value="${esc(r.review_note || '')}" />
+            <div style="display:flex; gap:8px; justify-content:flex-end;">
+              <button type="button" class="btn btn-sm btn-success alm-decide-btn" data-id="${esc(r.record_id)}" data-decision="approved">通過</button>
+              <button type="button" class="btn btn-sm btn-danger alm-decide-btn" data-id="${esc(r.record_id)}" data-decision="rejected">不通過</button>
+            </div>
+          </div>
+        `).join('');
+      };
+
+      modal.innerHTML = `
+        <div class="card" style="max-width:720px; width:100%; max-height:90vh; overflow-y:auto; margin:0;">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:10px;">
+            <div>
+              <h3 style="margin:0 0 2px;">${esc(course.course_name)}</h3>
+              <div style="font-size:0.82rem; color:var(--muted);">${esc(course.course_date)} ${esc(course.start_time || '')}-${esc(course.end_time || '')}</div>
+            </div>
+            <button type="button" id="alm-close" class="btn btn-sm btn-secondary">關閉</button>
+          </div>
+
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+            <button type="button" class="btn btn-sm ${activeTab === 'attended' ? '' : 'btn-secondary'} alm-tab" data-tab="attended">已簽到（${data.attended.length}）</button>
+            <button type="button" class="btn btn-sm ${activeTab === 'unattended' ? '' : 'btn-secondary'} alm-tab" data-tab="unattended">未簽到（${data.unattended.length}）</button>
+            <button type="button" class="btn btn-sm ${activeTab === 'pending' ? '' : 'btn-secondary'} alm-tab" data-tab="pending">待審核（${data.pending.length}）</button>
+          </div>
+
+          <div>${renderRows()}</div>
+        </div>
+      `;
+
+      modal.querySelector('#alm-close')?.addEventListener('click', () => modal.remove());
+      modal.addEventListener('click', (e) => {
+        if (e.target === modal) modal.remove();
+      });
+
+      modal.querySelectorAll('.alm-tab').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activeTab = btn.dataset.tab;
+          drawAttModal();
+        });
+      });
+
+      modal.querySelectorAll('.alm-decide-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const recId = btn.dataset.id;
+          const decision = btn.dataset.decision;
+          const cardEl = btn.closest('[data-rec-card]');
+          const noteVal = (cardEl?.querySelector('.alm-note-input')?.value || '').trim();
+
+          const res = await apiFetch('/api/admin/remote-reviews/decide', {
+            method: 'POST',
+            body: JSON.stringify({ record_id: recId, decision, review_note: noteVal })
+          });
+
+          if (!res.ok) {
+            alert(res.data?.error || '審核失敗');
+            return;
+          }
+
+          await loadAttData();
+          if (typeof refreshDisplay === 'function') await refreshDisplay();
+        });
+      });
+    };
+
+    await loadAttData();
   }
 
   async function submitCourseCheckin(payload) {
@@ -254,14 +425,6 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
     if (!titleEl || !bodyEl || !checkinAreaEl || !actionsEl || !modalEl) return;
 
     titleEl.textContent = c.course_name || '課程詳情';
-    const links = [];
-    if (c.attachment_url) {
-      links.push(`<a href="${resolveFileUrl(c.attachment_url)}" target="_blank" rel="noopener" class="btn btn-sm btn-secondary">課程附件</a>`);
-    }
-    if (c.survey_url) {
-      links.push(`<a href="${esc(c.survey_url)}" target="_blank" rel="noopener" class="btn btn-sm btn-secondary">課後問卷</a>`);
-    }
-
     const windowText = (c.checkin_start || c.checkin_end)
       ? `｜簽到：${esc(c.checkin_start || c.start_time || '')} - ${esc(c.checkin_end || c.end_time || '')}`
       : '';
@@ -271,7 +434,7 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
       <div><strong>時間：</strong>${esc(c.course_date || '-')} ${esc(c.start_time || '')} - ${esc(c.end_time || '')}（${esc(c.duration_minutes || 0)} 分鐘）${windowText}</div>
       <div><strong>講師：</strong>${esc(c.instructor || '未定')}</div>
       <div><strong>地點：</strong>${esc(c.location_name || c.location_code || '未定')}</div>
-      <div><strong>類別：</strong>${esc(c.category_name || c.course_category || '未分類')}｜<strong>積點：</strong>${esc(c.credit_name || c.credit_code || '無')}</div>
+      <div><strong>課程類別：</strong>${esc(c.category_name || c.course_category || '未分類')}｜<strong>積點類別：</strong>${esc(c.credit_name || c.credit_code || '無')}｜<strong>訓練類別：</strong>${esc(c.train_name || c.train_code || '無')}</div>
       ${c.description ? `<div style="margin-top:10px; background:#f8fafc; padding:10px; border-radius:8px; white-space:pre-line;">${esc(c.description)}</div>` : ''}
       ${c.note ? `<div style="margin-top:8px; color:var(--muted); font-size:0.86rem;">備註：${esc(c.note)}</div>` : ''}
     `;
@@ -300,9 +463,9 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
       <button type="button" id="cm-bm-btn" class="btn btn-sm ${c.is_bookmarked ? 'btn-success' : 'btn-secondary'}">
         ${c.is_bookmarked ? '★ 已追蹤' : '☆ 追蹤'}
       </button>
+      ${renderCourseLinkButtons(c)}
       ${allowEdit ? `<button type="button" id="cm-edit-btn" class="btn btn-sm btn-secondary desktop-only">編輯課程</button>` : ''}
       ${allowEdit ? `<button type="button" id="cm-del-btn" class="btn btn-sm btn-danger desktop-only">刪除課程</button>` : ''}
-      ${links.join('')}
     `;
 
     q('#cm-scan-qr-btn')?.addEventListener('click', () => startCameraScanner(c.course_id));
@@ -346,7 +509,7 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
 
     q('#cm-del-btn')?.addEventListener('click', async () => {
       closeModal();
-      await deleteCourse(c.course_id);
+      await deleteCourse(c.course_id, c.course_name);
     });
 
     modalEl.classList.remove('hidden');
@@ -381,9 +544,7 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
   }
 
   function renderCalendarGrid(list) {
-    if (!currentMonth) {
-      return renderListView(list);
-    }
+    if (!currentMonth) return renderListView(list);
     const [yStr, mStr] = currentMonth.split('-');
     const year = Number(yStr);
     const monthIdx = Number(mStr) - 1;
@@ -444,38 +605,62 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
     }
 
     if (mobile) {
-      return list.map((c) => `
-        <div data-open-cid="${esc(c.course_id)}" style="border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-bottom:10px; background:#fff; cursor:pointer; display:flex; flex-direction:column; gap:6px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-            <span style="font-size:0.82rem; color:var(--muted); font-weight:600;">${esc(c.course_date || '')} ${esc(c.start_time || '')}-${esc(c.end_time || '')}</span>
-            ${renderCheckinStatusBadge(c)}
+      return list.map((c) => {
+        const linkBtns = renderCourseLinkButtons(c);
+        return `
+          <div data-open-cid="${esc(c.course_id)}" style="border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-bottom:10px; background:#fff; cursor:pointer; display:flex; flex-direction:column; gap:6px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span style="font-size:0.82rem; color:var(--muted); font-weight:600;">${esc(c.course_date || '')} ${esc(c.start_time || '')}-${esc(c.end_time || '')}</span>
+              ${renderCheckinStatusBadge(c)}
+            </div>
+            <div style="font-weight:700; font-size:1.02rem; color:var(--text);">${c.is_bookmarked ? '★ ' : ''}${esc(c.course_name)}</div>
+            <div style="font-size:0.8rem; color:var(--muted);">
+              類別：${esc(c.category_name || c.course_category || '未分類')}｜積點：${esc(c.credit_name || c.credit_code || '無')}｜訓練：${esc(c.train_name || c.train_code || '無')}
+            </div>
+            ${c.description ? `<div style="font-size:0.82rem; color:var(--text); white-space:pre-line;">${esc(c.description)}</div>` : ''}
+            ${linkBtns ? `<div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:2px;">${linkBtns}</div>` : ''}
           </div>
-          <div style="font-weight:700; font-size:1.02rem; color:var(--text);">${c.is_bookmarked ? '★ ' : ''}${esc(c.course_name)}</div>
-        </div>
-      `).join('');
+        `;
+      }).join('');
     }
 
-    return list.map((c) => `
-      <div style="border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-bottom:10px; display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; align-items:center;">
-        <div>
-          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:0.84rem; color:var(--muted);">
-            <span>${esc(c.course_date || '')} ${esc(c.start_time || '')}-${esc(c.end_time || '')}（${esc(c.duration_minutes || 0)} 分鐘）</span>
-            ${renderCheckinStatusBadge(c)}
-            ${c.remote_window_open ? '<span style="color:var(--success); font-weight:700;">● 遠端開放中</span>' : ''}
+    return list.map((c) => {
+      const counts = c.admin_counts;
+      const linkBtns = renderCourseLinkButtons(c);
+      return `
+        <div style="border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-bottom:10px; display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; align-items:flex-start;">
+          <div style="flex:1; min-width:260px;">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:0.84rem; color:var(--muted);">
+              <span>${esc(c.course_date || '')} ${esc(c.start_time || '')}-${esc(c.end_time || '')}（${esc(c.duration_minutes || 0)} 分鐘）</span>
+              ${renderCheckinStatusBadge(c)}
+              ${c.remote_window_open ? '<span style="color:var(--success); font-weight:700;">● 遠端開放中</span>' : ''}
+            </div>
+            <div style="font-weight:700; font-size:1.03rem; margin:4px 0;">${esc(c.course_name)}</div>
+            <div style="font-size:0.84rem; color:var(--muted);">地點：${esc(c.location_name || c.location_code || '未定')}｜講師：${esc(c.instructor || '未定')}</div>
+            <div style="font-size:0.84rem; color:var(--muted); margin-top:2px;">
+              課程類別：${esc(c.category_name || c.course_category || '未分類')}｜積點類別：${esc(c.credit_name || c.credit_code || '無')}｜訓練類別：${esc(c.train_name || c.train_code || '無')}
+            </div>
+            ${c.description ? `<div style="font-size:0.84rem; color:var(--text); margin-top:4px; white-space:pre-line;">${esc(c.description)}</div>` : ''}
+            ${linkBtns ? `<div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">${linkBtns}</div>` : ''}
+            ${allowEdit && counts ? `
+              <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
+                <button type="button" class="btn btn-sm btn-secondary desktop-only" data-att-cid="${esc(c.course_id)}" data-att-tab="attended">已簽到 ${counts.attended}</button>
+                <button type="button" class="btn btn-sm btn-secondary desktop-only" data-att-cid="${esc(c.course_id)}" data-att-tab="unattended">未簽到 ${counts.unattended}</button>
+                <button type="button" class="btn btn-sm ${counts.pending > 0 ? '' : 'btn-secondary'} desktop-only" data-att-cid="${esc(c.course_id)}" data-att-tab="pending">待審核 ${counts.pending}</button>
+              </div>
+            ` : ''}
           </div>
-          <div style="font-weight:700; font-size:1.03rem; margin:3px 0;">${esc(c.course_name)}</div>
-          <div style="font-size:0.86rem; color:var(--muted);">地點：${esc(c.location_name || c.location_code || '未定')}｜講師：${esc(c.instructor || '未定')}</div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-secondary" data-open-cid="${esc(c.course_id)}">詳情與打卡</button>
+            <button type="button" class="btn btn-sm ${c.is_bookmarked ? 'btn-success' : 'btn-secondary'}" data-bm="${esc(c.course_id)}">
+              ${c.is_bookmarked ? '★ 已追蹤' : '☆ 追蹤'}
+            </button>
+            ${allowEdit ? `<button type="button" class="btn btn-sm btn-secondary desktop-only" data-edit-c="${esc(c.course_id)}">編輯</button>` : ''}
+            ${allowEdit ? `<button type="button" class="btn btn-sm btn-danger desktop-only" data-del-c="${esc(c.course_id)}">刪除</button>` : ''}
+          </div>
         </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button type="button" class="btn btn-sm btn-secondary" data-open-cid="${esc(c.course_id)}">詳情與打卡</button>
-          <button type="button" class="btn btn-sm ${c.is_bookmarked ? 'btn-success' : 'btn-secondary'}" data-bm="${esc(c.course_id)}">
-            ${c.is_bookmarked ? '★ 已追蹤' : '☆ 追蹤'}
-          </button>
-          ${allowEdit ? `<button type="button" class="btn btn-sm btn-secondary desktop-only" data-edit-c="${esc(c.course_id)}">編輯</button>` : ''}
-          ${allowEdit ? `<button type="button" class="btn btn-sm btn-danger desktop-only" data-del-c="${esc(c.course_id)}">刪除</button>` : ''}
-        </div>
-      </div>
-    `).join('');
+      `;
+    }).join('');
   }
 
   function syncToolbarVisibility() {
@@ -499,11 +684,23 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
 
     mainEl.innerHTML = viewMode === 'calendar' ? renderCalendarGrid(list) : renderListView(list);
 
+    mainEl.querySelectorAll('[data-stop="1"]').forEach((el) => {
+      el.addEventListener('click', (e) => e.stopPropagation());
+    });
+
     mainEl.querySelectorAll('[data-open-cid]').forEach((el) => {
       el.addEventListener('click', (e) => {
         e.stopPropagation();
         const item = allCourses.find((x) => x.course_id === el.dataset.openCid);
         if (item) openCourseModal(item);
+      });
+    });
+
+    mainEl.querySelectorAll('[data-att-cid]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const item = allCourses.find((x) => x.course_id === btn.dataset.attCid);
+        if (item) openAttendanceListModal(item, btn.dataset.attTab || 'attended');
       });
     });
 
@@ -527,7 +724,10 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
     });
 
     mainEl.querySelectorAll('[data-del-c]').forEach((btn) => {
-      btn.addEventListener('click', () => deleteCourse(btn.dataset.delC));
+      btn.addEventListener('click', () => {
+        const item = allCourses.find((x) => x.course_id === btn.dataset.delC);
+        deleteCourse(btn.dataset.delC, item?.course_name || '');
+      });
     });
   }
 
