@@ -120,7 +120,7 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
       </div>
 
       <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:12px;">
-        <input id="c-kw" type="text" placeholder="搜尋課名、講師、地點、事件..." style="flex:1; min-width:150px;" />
+        <input id="c-kw" type="text" placeholder="搜尋課名、講師、地點、事件、日曆名稱..." style="flex:1; min-width:150px;" />
         <label style="display:flex; align-items:center; gap:5px; margin:0; font-size:0.88rem; white-space:nowrap;">
           <input id="c-tracked" type="checkbox" style="width:18px; height:18px;" /> 只看追蹤
         </label>
@@ -457,7 +457,11 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
 
     titleEl.textContent = ev.title || 'Google 行事曆事件';
     bodyEl.innerHTML = `
-      <div style="margin-bottom:6px;"><span style="display:inline-block; padding:2px 8px; border-radius:999px; font-size:0.78rem; font-weight:700; background:#e0f2fe; color:#0369a1;">Google 行事曆事件</span></div>
+      <div style="margin-bottom:6px;">
+        <span style="display:inline-block; padding:2px 8px; border-radius:999px; font-size:0.78rem; font-weight:700; background:#e0f2fe; color:#0369a1;">
+          ${esc(ev.calendar_label || 'Google 行事曆事件')}
+        </span>
+      </div>
       <div><strong>時間：</strong>${esc(ev.event_date || '-')} ${esc(ev.start_time || '')}${ev.end_time ? ` - ${esc(ev.end_time)}` : ''}</div>
       ${ev.location ? `<div><strong>地點：</strong>${esc(ev.location)}</div>` : ''}
       ${ev.description ? `<div style="margin-top:10px; background:#f8fafc; padding:10px; border-radius:8px; white-space:pre-line;">${esc(ev.description)}</div>` : ''}
@@ -509,7 +513,7 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
       .filter((ev) => {
         if (selectedDate && ev.event_date !== selectedDate) return false;
         if (kw) {
-          const hay = `${ev.title || ''} ${ev.location || ''} ${ev.description || ''}`.toLowerCase();
+          const hay = `${ev.title || ''} ${ev.location || ''} ${ev.description || ''} ${ev.calendar_label || ''}`.toLowerCase();
           if (!hay.includes(kw)) return false;
         }
         return true;
@@ -517,7 +521,6 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
       .sort((a, b) => `${a.event_date || ''} ${a.start_time || ''}`.localeCompare(`${b.event_date || ''} ${b.start_time || ''}`));
   }
 
-  // 月曆格子：顯示串接的 Google 行事曆事件
   function renderGoogleCalendarGrid(eventsList) {
     if (!currentMonth) {
       return renderGoogleEventList(eventsList);
@@ -555,7 +558,7 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
           </div>
           <div style="display:flex; flex-direction:column; gap:2px;">
             ${dayEvents.slice(0, 3).map((ev) => `
-              <button type="button" data-open-gev="${esc(ev.event_id)}" style="text-align:left; border:none; background:#e0f2fe; color:#0369a1; border-radius:5px; padding:3px 5px; font-size:0.74rem; cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+              <button type="button" data-open-gev="${esc(ev.event_id)}" title="${esc(ev.calendar_label || '')}" style="text-align:left; border:none; background:#e0f2fe; color:#0369a1; border-radius:5px; padding:3px 5px; font-size:0.74rem; cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
                 ${esc(ev.start_time || '')} ${esc(ev.title)}
               </button>
             `).join('')}
@@ -587,12 +590,11 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
           <div style="font-weight:700; font-size:0.98rem;">${esc(ev.title)}</div>
           ${ev.location ? `<div style="font-size:0.82rem; color:var(--muted);">${esc(ev.location)}</div>` : ''}
         </div>
-        <span style="padding:2px 8px; border-radius:999px; font-size:0.76rem; font-weight:700; background:#e0f2fe; color:#0369a1;">Google 事件</span>
+        <span style="padding:2px 8px; border-radius:999px; font-size:0.76rem; font-weight:700; background:#e0f2fe; color:#0369a1;">${esc(ev.calendar_label || 'Google 事件')}</span>
       </div>
     `).join('');
   }
 
-  // 課程清單：顯示本系統課程 + 串接的 Google 行事曆事件
   function renderCombinedListView(coursesList, eventsList) {
     const merged = [
       ...coursesList.map((c) => ({
@@ -617,9 +619,9 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
         return `
           <div data-open-gev="${esc(ev.event_id)}" style="border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-bottom:10px; background:#f8fafc; cursor:pointer; display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; align-items:center;">
             <div>
-              <div style="display:flex; align-items:center; gap:8px; font-size:0.82rem; color:var(--muted);">
+              <div style="display:flex; align-items:center; gap:8px; font-size:0.82rem; color:var(--muted); flex-wrap:wrap;">
                 <span>${esc(ev.event_date || '')} ${esc(ev.start_time || '')}${ev.end_time ? ` - ${esc(ev.end_time)}` : ''}</span>
-                <span style="padding:2px 8px; border-radius:999px; font-size:0.75rem; font-weight:700; background:#e0f2fe; color:#0369a1;">Google 行事曆事件</span>
+                <span style="padding:2px 8px; border-radius:999px; font-size:0.75rem; font-weight:700; background:#e0f2fe; color:#0369a1;">${esc(ev.calendar_label || 'Google 行事曆事件')}</span>
               </div>
               <div style="font-weight:700; font-size:1rem; margin:3px 0;">${esc(ev.title)}</div>
               ${ev.location ? `<div style="font-size:0.84rem; color:var(--muted);">地點：${esc(ev.location)}</div>` : ''}
