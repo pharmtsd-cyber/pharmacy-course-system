@@ -17,18 +17,6 @@ function resolveFileUrl(key) {
   return `${API_BASE}/api/files/${encodeURIComponent(key)}`;
 }
 
-function extractTokenFromScanText(raw) {
-  const txt = String(raw || '').trim();
-  if (!txt) return '';
-  try {
-    const u = new URL(txt);
-    return (u.searchParams.get('qr_token') || u.searchParams.get('token') || txt).trim();
-  } catch {
-    const m = txt.match(/(?:qr_token|token)=([^&\s]+)/i);
-    return m ? decodeURIComponent(m[1]).trim() : txt;
-  }
-}
-
 function shiftMonthStr(monthStr, deltaMonths) {
   const base = monthStr && /^\d{4}-\d{2}$/.test(monthStr)
     ? monthStr
@@ -97,25 +85,13 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
   let rangeEndMonth = shiftMonthStr(thisMonth, 2);
   let selectedDate = '';
   let allCourses = [];
+  let gcalEvents = [];
   const allowEdit = Boolean(!mobile && (canMaintain || hasEduOrAdminRole(realUser) || hasEduOrAdminRole(user)));
 
   let renderSeq = 0;
-  let stream = null;
-  let scanRafId = null;
   let submittingCheckin = false;
 
   const q = (sel) => container.querySelector(sel);
-
-  function stopCamera() {
-    if (scanRafId) {
-      cancelAnimationFrame(scanRafId);
-      scanRafId = null;
-    }
-    if (stream) {
-      stream.getTracks().forEach((t) => t.stop());
-      stream = null;
-    }
-  }
 
   container.innerHTML = `
     <section class="card">
@@ -123,7 +99,7 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
         <h2 style="margin:0;">課程行事曆</h2>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           ${allowEdit ? `<button type="button" id="c-new-btn" class="btn btn-sm desktop-only">＋ 新增課程</button>` : ''}
-          <button type="button" id="c-view-list" class="btn btn-sm">課程列表</button>
+          <button type="button" id="c-view-list" class="btn btn-sm">課程清單</button>
           <button type="button" id="c-view-cal" class="btn btn-sm btn-secondary">月曆格子</button>
         </div>
       </div>
@@ -144,7 +120,7 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
       </div>
 
       <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:12px;">
-        <input id="c-kw" type="text" placeholder="搜尋課名、講師、地點..." style="flex:1; min-width:150px;" />
+        <input id="c-kw" type="text" placeholder="搜尋課名、講師、地點、事件..." style="flex:1; min-width:150px;" />
         <label style="display:flex; align-items:center; gap:5px; margin:0; font-size:0.88rem; white-space:nowrap;">
           <input id="c-tracked" type="checkbox" style="width:18px; height:18px;" /> 只看追蹤
         </label>
@@ -160,17 +136,15 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
           <button type="button" id="cm-close" class="btn btn-sm btn-secondary">關閉</button>
         </div>
         <div id="cm-body" style="margin-top:12px; font-size:0.94rem; line-height:1.6;"></div>
-        <div id="cm-checkin-area" style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:10px;"></div>
-        <div id="cm-actions" style="margin-top:14px; display:flex; gap:8px; flex-wrap:wrap;"></div>
+        <div id="cm-checkin-area" style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:8px;"></div>
+        <div id="cm-resource-area" style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:8px;"></div>
+        <div id="cm-admin-area" style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border); display:flex; gap:8px; flex-wrap:wrap;"></div>
       </div>
     </div>
   `;
 
   const modalEl = q('#c-modal');
-  const closeModal = () => {
-    stopCamera();
-    modalEl?.classList.add('hidden');
-  };
+  const closeModal = () => modalEl?.classList.add('hidden');
 
   q('#cm-close')?.addEventListener('click', closeModal);
   modalEl?.addEventListener('click', (e) => {
@@ -387,65 +361,13 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
     }
   }
 
-  async function startCameraScanner(courseId) {
-    const scannerBox = q('#cm-scanner-box');
-    const videoEl = q('#cm-video');
-    const statusEl = q('#cm-scan-status');
-    if (!scannerBox || !videoEl) return;
-
-    scannerBox.classList.remove('hidden');
-    stopCamera();
-
-    if (!navigator.mediaDevices?.getUserMedia) {
-      if (statusEl) statusEl.textContent = '請直接輸入或貼上 QR 驗證碼';
-      return;
-    }
-
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-      videoEl.srcObject = stream;
-      await videoEl.play();
-
-      const hasDetector = typeof window.BarcodeDetector === 'function';
-      const detector = hasDetector ? new window.BarcodeDetector({ formats: ['qr_code'] }) : null;
-
-      if (!detector) {
-        if (statusEl) statusEl.textContent = '請掃描後貼上驗證碼或網址';
-        return;
-      }
-      if (statusEl) statusEl.textContent = '掃描中...';
-
-      const tick = async () => {
-        if (!stream || videoEl.readyState < 2) {
-          scanRafId = requestAnimationFrame(tick);
-          return;
-        }
-        try {
-          const codes = await detector.detect(videoEl);
-          if (codes && codes.length > 0) {
-            const token = extractTokenFromScanText(codes[0].rawValue || '');
-            if (token) {
-              stopCamera();
-              await submitCourseCheckin({ course_id: courseId, checkin_type: 'onsite', qr_token: token });
-              return;
-            }
-          }
-        } catch {}
-        scanRafId = requestAnimationFrame(tick);
-      };
-      scanRafId = requestAnimationFrame(tick);
-    } catch {
-      if (statusEl) statusEl.textContent = '無法啟動相機，請改用輸入或貼上 QR 驗證碼';
-    }
-  }
-
   function openCourseModal(c) {
-    stopCamera();
     const titleEl = q('#cm-title');
     const bodyEl = q('#cm-body');
     const checkinAreaEl = q('#cm-checkin-area');
-    const actionsEl = q('#cm-actions');
-    if (!titleEl || !bodyEl || !checkinAreaEl || !actionsEl || !modalEl) return;
+    const resourceAreaEl = q('#cm-resource-area');
+    const adminAreaEl = q('#cm-admin-area');
+    if (!titleEl || !bodyEl || !checkinAreaEl || !resourceAreaEl || !adminAreaEl || !modalEl) return;
 
     titleEl.textContent = c.course_name || '課程詳情';
     const windowText = (c.checkin_start || c.checkin_end)
@@ -462,53 +384,40 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
       ${c.note ? `<div style="margin-top:8px; color:var(--muted); font-size:0.86rem;">備註：${esc(c.note)}</div>` : ''}
     `;
 
+    // 1. 打卡操作區（不含相機掃描）
     checkinAreaEl.innerHTML = `
+      <div style="font-size:0.82rem; font-weight:700; color:var(--muted);">打卡方式</div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
-        <button type="button" id="cm-scan-qr-btn" class="btn btn-sm" style="flex:1 1 120px;">掃描 QR Code</button>
-        <button type="button" id="cm-duty-btn" class="btn btn-sm btn-secondary" style="flex:1 1 100px;">值班打卡</button>
-        ${c.allow_remote ? `<button type="button" id="cm-remote-btn" class="btn btn-sm btn-secondary" style="flex:1 1 100px;">遠端打卡</button>` : ''}
+        <button type="button" id="cm-duty-btn" class="btn btn-sm btn-secondary">值班打卡</button>
+        ${c.allow_remote ? `<button type="button" id="cm-remote-btn" class="btn btn-sm btn-secondary">遠端打卡</button>` : ''}
       </div>
-
-      <div id="cm-scanner-box" class="hidden" style="background:#f8fafc; border:1px solid var(--border); border-radius:8px; padding:10px;">
-        <div id="cm-scan-status" style="font-size:0.8rem; color:var(--muted); margin-bottom:8px;"></div>
-        <video id="cm-video" playsinline muted style="width:100%; max-height:220px; border-radius:8px; background:#000; margin-bottom:8px;"></video>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <input id="cm-manual-token" type="text" placeholder="貼上或輸入 QR 驗證碼或網址" style="flex:1; min-width:170px; padding:6px 9px; font-size:0.84rem;" />
-          <button type="button" id="cm-submit-token-btn" class="btn btn-sm btn-success">確認簽到</button>
-          <button type="button" id="cm-stop-cam-btn" class="btn btn-sm btn-secondary">關閉鏡頭</button>
-        </div>
-      </div>
-
       <div id="cm-checkin-msg" class="msg" style="margin:0;"></div>
     `;
 
-    actionsEl.innerHTML = `
-      <button type="button" id="cm-bm-btn" class="btn btn-sm ${c.is_bookmarked ? 'btn-success' : 'btn-secondary'}">
-        ${c.is_bookmarked ? '★ 已追蹤' : '☆ 追蹤'}
-      </button>
-      ${renderCourseLinkButtons(c)}
-      ${allowEdit ? `<button type="button" id="cm-edit-btn" class="btn btn-sm btn-secondary desktop-only">編輯課程</button>` : ''}
-      ${allowEdit ? `<button type="button" id="cm-del-btn" class="btn btn-sm btn-danger desktop-only">刪除課程</button>` : ''}
+    // 2. 追蹤與課程連結區
+    const linkBtns = renderCourseLinkButtons(c);
+    resourceAreaEl.innerHTML = `
+      <div style="font-size:0.82rem; font-weight:700; color:var(--muted);">追蹤與教材連結</div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button type="button" id="cm-bm-btn" class="btn btn-sm ${c.is_bookmarked ? 'btn-success' : 'btn-secondary'}">
+          ${c.is_bookmarked ? '★ 已追蹤' : '☆ 追蹤'}
+        </button>
+        ${linkBtns}
+      </div>
     `;
 
-    q('#cm-scan-qr-btn')?.addEventListener('click', () => startCameraScanner(c.course_id));
-    q('#cm-stop-cam-btn')?.addEventListener('click', () => {
-      stopCamera();
-      q('#cm-scanner-box')?.classList.add('hidden');
-    });
-
-    q('#cm-submit-token-btn')?.addEventListener('click', async () => {
-      const token = extractTokenFromScanText(q('#cm-manual-token')?.value || '');
-      if (!token) {
-        const msgEl = q('#cm-checkin-msg');
-        if (msgEl) {
-          msgEl.className = 'msg err';
-          msgEl.textContent = '請先掃描或輸入 QR 驗證碼';
-        }
-        return;
-      }
-      await submitCourseCheckin({ course_id: c.course_id, checkin_type: 'onsite', qr_token: token });
-    });
+    // 3. 管理員操作區
+    if (allowEdit) {
+      adminAreaEl.classList.remove('hidden');
+      adminAreaEl.innerHTML = `
+        <span style="width:100%; font-size:0.82rem; font-weight:700; color:var(--muted);">課程管理</span>
+        <button type="button" id="cm-edit-btn" class="btn btn-sm btn-secondary desktop-only">編輯課程</button>
+        <button type="button" id="cm-del-btn" class="btn btn-sm btn-danger desktop-only">刪除課程</button>
+      `;
+    } else {
+      adminAreaEl.classList.add('hidden');
+      adminAreaEl.innerHTML = '';
+    }
 
     q('#cm-duty-btn')?.addEventListener('click', async () => {
       if (!confirm(`確定送出「${c.course_name}」值班打卡？`)) return;
@@ -534,6 +443,32 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
       closeModal();
       await deleteCourse(c.course_id, c.course_name);
     });
+
+    modalEl.classList.remove('hidden');
+  }
+
+  function openGoogleEventModal(ev) {
+    const titleEl = q('#cm-title');
+    const bodyEl = q('#cm-body');
+    const checkinAreaEl = q('#cm-checkin-area');
+    const resourceAreaEl = q('#cm-resource-area');
+    const adminAreaEl = q('#cm-admin-area');
+    if (!titleEl || !bodyEl || !checkinAreaEl || !resourceAreaEl || !adminAreaEl || !modalEl) return;
+
+    titleEl.textContent = ev.title || 'Google 行事曆事件';
+    bodyEl.innerHTML = `
+      <div style="margin-bottom:6px;"><span style="display:inline-block; padding:2px 8px; border-radius:999px; font-size:0.78rem; font-weight:700; background:#e0f2fe; color:#0369a1;">Google 行事曆事件</span></div>
+      <div><strong>時間：</strong>${esc(ev.event_date || '-')} ${esc(ev.start_time || '')}${ev.end_time ? ` - ${esc(ev.end_time)}` : ''}</div>
+      ${ev.location ? `<div><strong>地點：</strong>${esc(ev.location)}</div>` : ''}
+      ${ev.description ? `<div style="margin-top:10px; background:#f8fafc; padding:10px; border-radius:8px; white-space:pre-line;">${esc(ev.description)}</div>` : ''}
+    `;
+
+    checkinAreaEl.innerHTML = '';
+    resourceAreaEl.innerHTML = ev.html_link
+      ? `<a href="${esc(ev.html_link)}" target="_blank" rel="noopener" class="btn btn-sm btn-secondary">於 Google 行事曆開啟</a>`
+      : '';
+    adminAreaEl.classList.add('hidden');
+    adminAreaEl.innerHTML = '';
 
     modalEl.classList.remove('hidden');
   }
@@ -566,8 +501,27 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
       .sort((a, b) => `${a.course_date || ''} ${a.start_time || ''}`.localeCompare(`${b.course_date || ''} ${b.start_time || ''}`));
   }
 
-  function renderCalendarGrid(list) {
-    if (!currentMonth) return renderListView(list);
+  function getFilteredGoogleEvents() {
+    const onlyTracked = Boolean(q('#c-tracked')?.checked);
+    if (onlyTracked) return [];
+    const kw = (q('#c-kw')?.value || '').trim().toLowerCase();
+    return gcalEvents
+      .filter((ev) => {
+        if (selectedDate && ev.event_date !== selectedDate) return false;
+        if (kw) {
+          const hay = `${ev.title || ''} ${ev.location || ''} ${ev.description || ''}`.toLowerCase();
+          if (!hay.includes(kw)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => `${a.event_date || ''} ${a.start_time || ''}`.localeCompare(`${b.event_date || ''} ${b.start_time || ''}`));
+  }
+
+  // 月曆格子：顯示串接的 Google 行事曆事件
+  function renderGoogleCalendarGrid(eventsList) {
+    if (!currentMonth) {
+      return renderGoogleEventList(eventsList);
+    }
     const [yStr, mStr] = currentMonth.split('-');
     const year = Number(yStr);
     const monthIdx = Number(mStr) - 1;
@@ -575,9 +529,9 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
     const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
 
     const byDate = new Map();
-    for (const c of list) {
-      if (!byDate.has(c.course_date)) byDate.set(c.course_date, []);
-      byDate.get(c.course_date).push(c);
+    for (const ev of eventsList) {
+      if (!byDate.has(ev.event_date)) byDate.set(ev.event_date, []);
+      byDate.get(ev.event_date).push(ev);
     }
 
     const weekHeaders = ['日', '一', '二', '三', '四', '五', '六']
@@ -591,21 +545,21 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
 
     for (let day = 1; day <= daysInMonth; day++) {
       const dateStr = `${yStr}-${mStr}-${String(day).padStart(2, '0')}`;
-      const dayCourses = byDate.get(dateStr) || [];
+      const dayEvents = byDate.get(dateStr) || [];
       const isSelected = selectedDate === dateStr;
       cells.push(`
         <div data-cal-date="${dateStr}" style="border:1px solid ${isSelected ? 'var(--primary)' : 'var(--border)'}; background:${isSelected ? '#f0f9ff' : '#fff'}; border-radius:8px; min-height:74px; padding:5px; cursor:pointer;">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:3px;">
             <span style="font-weight:700; font-size:0.84rem;">${day}</span>
-            ${dayCourses.length ? `<span style="font-size:0.72rem; background:#e0f2fe; color:var(--primary-dark); padding:1px 5px; border-radius:999px;">${dayCourses.length} 堂</span>` : ''}
+            ${dayEvents.length ? `<span style="font-size:0.72rem; background:#e0f2fe; color:var(--primary-dark); padding:1px 5px; border-radius:999px;">${dayEvents.length} 則</span>` : ''}
           </div>
           <div style="display:flex; flex-direction:column; gap:2px;">
-            ${dayCourses.slice(0, 3).map((c) => `
-              <button type="button" data-open-cid="${esc(c.course_id)}" style="text-align:left; border:none; background:#f1f5f9; color:var(--text); border-radius:5px; padding:3px 5px; font-size:0.74rem; cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
-                ${c.is_bookmarked ? '★ ' : ''}${esc(c.start_time || '')} ${esc(c.course_name)}
+            ${dayEvents.slice(0, 3).map((ev) => `
+              <button type="button" data-open-gev="${esc(ev.event_id)}" style="text-align:left; border:none; background:#e0f2fe; color:#0369a1; border-radius:5px; padding:3px 5px; font-size:0.74rem; cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                ${esc(ev.start_time || '')} ${esc(ev.title)}
               </button>
             `).join('')}
-            ${dayCourses.length > 3 ? `<div style="font-size:0.72rem; color:var(--muted);">+${dayCourses.length - 3}</div>` : ''}
+            ${dayEvents.length > 3 ? `<div style="font-size:0.72rem; color:var(--muted);">+${dayEvents.length - 3}</div>` : ''}
           </div>
         </div>
       `);
@@ -618,18 +572,66 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
           ${cells.join('')}
         </div>
       </div>
-      ${selectedDate ? `<div style="margin-top:14px;"><h3 style="margin:0 0 8px;">${esc(selectedDate)}</h3>${renderListView(list)}</div>` : ''}
+      ${selectedDate ? `<div style="margin-top:14px;"><h3 style="margin:0 0 8px;">${esc(selectedDate)}</h3>${renderGoogleEventList(eventsList)}</div>` : ''}
     `;
   }
 
-  function renderListView(list) {
-    if (!list.length) {
-      return '<p style="color:var(--muted); text-align:center; padding:20px;">無符合條件的課程</p>';
+  function renderGoogleEventList(eventsList) {
+    if (!eventsList.length) {
+      return '<p style="color:var(--muted); text-align:center; padding:20px;">此期間無 Google 行事曆事件</p>';
+    }
+    return eventsList.map((ev) => `
+      <div data-open-gev="${esc(ev.event_id)}" style="border:1px solid var(--border); border-radius:10px; padding:10px 14px; margin-bottom:8px; background:#fff; cursor:pointer; display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; align-items:center;">
+        <div>
+          <div style="font-size:0.8rem; color:var(--muted);">${esc(ev.event_date || '')} ${esc(ev.start_time || '')}${ev.end_time ? ` - ${esc(ev.end_time)}` : ''}</div>
+          <div style="font-weight:700; font-size:0.98rem;">${esc(ev.title)}</div>
+          ${ev.location ? `<div style="font-size:0.82rem; color:var(--muted);">${esc(ev.location)}</div>` : ''}
+        </div>
+        <span style="padding:2px 8px; border-radius:999px; font-size:0.76rem; font-weight:700; background:#e0f2fe; color:#0369a1;">Google 事件</span>
+      </div>
+    `).join('');
+  }
+
+  // 課程清單：顯示本系統課程 + 串接的 Google 行事曆事件
+  function renderCombinedListView(coursesList, eventsList) {
+    const merged = [
+      ...coursesList.map((c) => ({
+        kind: 'course',
+        sortKey: `${c.course_date || ''} ${c.start_time || ''}`,
+        data: c
+      })),
+      ...eventsList.map((ev) => ({
+        kind: 'gcal',
+        sortKey: `${ev.event_date || ''} ${ev.start_time || ''}`,
+        data: ev
+      }))
+    ].sort((a, b) => a.sortKey.localeCompare(b.sortKey));
+
+    if (!merged.length) {
+      return '<p style="color:var(--muted); text-align:center; padding:20px;">無符合條件的課程或事件</p>';
     }
 
-    if (mobile) {
-      return list.map((c) => {
-        const linkBtns = renderCourseLinkButtons(c);
+    return merged.map((entry) => {
+      if (entry.kind === 'gcal') {
+        const ev = entry.data;
+        return `
+          <div data-open-gev="${esc(ev.event_id)}" style="border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-bottom:10px; background:#f8fafc; cursor:pointer; display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; align-items:center;">
+            <div>
+              <div style="display:flex; align-items:center; gap:8px; font-size:0.82rem; color:var(--muted);">
+                <span>${esc(ev.event_date || '')} ${esc(ev.start_time || '')}${ev.end_time ? ` - ${esc(ev.end_time)}` : ''}</span>
+                <span style="padding:2px 8px; border-radius:999px; font-size:0.75rem; font-weight:700; background:#e0f2fe; color:#0369a1;">Google 行事曆事件</span>
+              </div>
+              <div style="font-weight:700; font-size:1rem; margin:3px 0;">${esc(ev.title)}</div>
+              ${ev.location ? `<div style="font-size:0.84rem; color:var(--muted);">地點：${esc(ev.location)}</div>` : ''}
+            </div>
+          </div>
+        `;
+      }
+
+      const c = entry.data;
+      const linkBtns = renderCourseLinkButtons(c);
+
+      if (mobile) {
         return `
           <div data-open-cid="${esc(c.course_id)}" style="border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-bottom:10px; background:#fff; cursor:pointer; display:flex; flex-direction:column; gap:6px;">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -644,12 +646,9 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
             ${linkBtns ? `<div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:2px;">${linkBtns}</div>` : ''}
           </div>
         `;
-      }).join('');
-    }
+      }
 
-    return list.map((c) => {
       const counts = c.admin_counts;
-      const linkBtns = renderCourseLinkButtons(c);
       return `
         <div style="border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-bottom:10px; display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; align-items:flex-start;">
           <div style="flex:1; min-width:260px;">
@@ -701,11 +700,14 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
     const clearBtn = q('#c-clear-date');
     if (clearBtn) clearBtn.classList.toggle('hidden', !selectedDate);
 
-    const list = getFilteredCourses();
+    const coursesList = getFilteredCourses();
+    const eventsList = getFilteredGoogleEvents();
     const mainEl = q('#c-main');
     if (!mainEl) return;
 
-    mainEl.innerHTML = viewMode === 'calendar' ? renderCalendarGrid(list) : renderListView(list);
+    mainEl.innerHTML = viewMode === 'calendar'
+      ? renderGoogleCalendarGrid(eventsList)
+      : renderCombinedListView(coursesList, eventsList);
 
     mainEl.querySelectorAll('[data-stop="1"]').forEach((el) => {
       el.addEventListener('click', (e) => e.stopPropagation());
@@ -716,6 +718,14 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
         e.stopPropagation();
         const item = allCourses.find((x) => x.course_id === el.dataset.openCid);
         if (item) openCourseModal(item);
+      });
+    });
+
+    mainEl.querySelectorAll('[data-open-gev]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const ev = gcalEvents.find((x) => x.event_id === el.dataset.openGev);
+        if (ev) openGoogleEventModal(ev);
       });
     });
 
@@ -761,16 +771,21 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
     if (mainEl) mainEl.innerHTML = '載入中...';
 
     const sep = queryStr.includes('?') ? '&' : '?';
-    const res = await apiFetch(`/api/courses${queryStr}${sep}_t=${Date.now()}`);
+    const [cRes, evRes] = await Promise.all([
+      apiFetch(`/api/courses${queryStr}${sep}_t=${Date.now()}`),
+      apiFetch(`/api/calendar-events${queryStr}${sep}_t=${Date.now()}`)
+    ]);
+
     if (mySeq !== renderSeq) return;
 
     const latestMain = q('#c-main');
     if (!latestMain) return;
-    if (!res.ok) {
-      latestMain.innerHTML = `<p class="msg err">${esc(res.data?.error || '載入課程失敗')}</p>`;
+    if (!cRes.ok) {
+      latestMain.innerHTML = `<p class="msg err">${esc(cRes.data?.error || '載入課程失敗')}</p>`;
       return;
     }
-    allCourses = res.data.courses || [];
+    allCourses = cRes.data.courses || [];
+    gcalEvents = evRes.ok && Array.isArray(evRes.data?.events) ? evRes.data.events : [];
     draw();
   }
 
@@ -836,6 +851,5 @@ export async function renderCoursesPage(container, { user, realUser, canMaintain
 
   return () => {
     renderSeq += 1;
-    stopCamera();
   };
 }
